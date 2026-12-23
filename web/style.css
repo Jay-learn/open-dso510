@@ -351,6 +351,19 @@ table.data tr:hover td { background: rgba(255,255,255,0.03); }
 }
 .modal .mb { padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.safety-banner {
+  position: fixed; top: calc(var(--hdr-h) + 8px); left: 50%; transform: translateX(-50%); z-index: 45;
+  width: min(760px, 94vw);
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 9px 12px; border-radius: 6px;
+  background: var(--panel); border: 1px solid var(--stop);
+  color: var(--fg); font-size: 12px; line-height: 1.4;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.55);
+  transition: opacity .25s ease;
+}
+.safety-banner strong { color: var(--stop); }
+.safety-banner.hidden { opacity: 0; pointer-events: none; }
+.safety-banner .safety-text { flex: 1; }
 .toast {
   position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%); z-index: 50;
   padding: 6px 14px; border-radius: 4px;

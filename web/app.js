@@ -71,6 +71,18 @@
     toastTimer = setTimeout(() => el.classList.add("hidden"), ms);
   }
 
+  let safetyTimer = null;
+  let safetyHovered = false;
+  function showSafetyBanner(ms = 2000) {
+    const el = $("safetyBanner");
+    if (!el) return;
+    el.classList.remove("hidden");
+    clearTimeout(safetyTimer);
+    if (!safetyHovered) {
+      safetyTimer = setTimeout(() => { if (!safetyHovered) el.classList.add("hidden"); }, ms);
+    }
+  }
+
   function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function vpcOf(s = state) { return (P.VDIV_MV[s.vdiv] / (P.CODES_PER_DIV * 1000)) * (s.probeX10 ? 10 : 1); }
   function codeToVolts(c, s = state) { return (c - (P.ADC_CENTER + s.offset)) * vpcOf(s); }
@@ -1381,6 +1393,7 @@
           $("connText").textContent = "LIVE USB";
           $("btnConnect").textContent = "Disconnect";
           toast(msg);
+          showSafetyBanner(2000);
         } else {
           $("connPill").className = "pill demo";
           $("connText").textContent = "DEMO";
@@ -1606,9 +1619,12 @@
       if (logState.csvLines.length > 3) D.downloadBlob(logState.csvLines.join("\n") + "\n", `dso510_log_${Date.now()}.csv`, "text/csv");
     });
 
-    // Help modal
+    // Help modal & USB safety banner (stays open while hovered)
     $("btnHelp").addEventListener("click", () => $("modalHelp").classList.remove("hidden"));
     $("closeHelp").addEventListener("click", () => $("modalHelp").classList.add("hidden"));
+    $("closeSafety").addEventListener("click", () => { clearTimeout(safetyTimer); $("safetyBanner").classList.add("hidden"); });
+    $("safetyBanner").addEventListener("mouseenter", () => { safetyHovered = true; clearTimeout(safetyTimer); });
+    $("safetyBanner").addEventListener("mouseleave", () => { safetyHovered = false; showSafetyBanner(1200); });
     document.querySelectorAll(".modal-bg").forEach(bg => bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.add("hidden"); }));
 
     // Keyboard shortcuts
@@ -1640,4 +1656,5 @@
   initEvents();
   syncUI();
   startDemo();
+  showSafetyBanner(2000);
 })();

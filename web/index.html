@@ -230,6 +230,10 @@
   </div>
 </div>
 
+<div id="safetyBanner" class="safety-banner hidden" role="alert">
+  <span class="safety-text"><strong>Warning — No isolation on USB!</strong> The metal ground clip on the probe is connected straight to the USB-C port's ground. Never clip the probe onto wall-powered mains circuits or grounded gear while the scope is plugged into a PC — you can short out the scope or damage your computer. Unplug USB and run on battery, or use a USB isolator.</span>
+  <button id="closeSafety" class="small" title="Dismiss" aria-label="Dismiss safety warning">✕</button>
+</div>
 <div id="toast" class="toast hidden"></div>
 
 <script src="proto.js"></script>
