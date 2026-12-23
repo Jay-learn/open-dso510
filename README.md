@@ -43,7 +43,9 @@ Want the exact file-by-file breakdown? Read **[CREDITS.md](CREDITS.md)**.
   - Easy-to-read dark theme with a subtle dotted grid and optional soft yellow glow around the waveform (looks smoother on sharp edges).
   - Clear lowercase units (`us`, `ms`, `mV`, `kS/s`, `MS/s`) so you never mix up milliseconds and megasamples.
   - **`USB` badge** at the top: hidden when unplugged, **outlined blue** when plugged into a PC, and **solid blue** while streaming data.
-  - Battery percentage + icon, trigger markers, and a time-shift (`Δt`) tag when you pause and pan left/right.
+  - Battery percentage + icon, full crisp trigger markers (`▼` never clipped, zero trail), and a time-shift (`Δt`) tag when you pause and pan left/right.
+  - Real on-device **Persistence** (`Off` / `500 ms` / `1 s` / `Inf`) inside **`SETTINGS`** to catch moving or jittery signals.
+  - Flicker-free **`SETTINGS`** and **`SIGNAL GENERATOR`** menus (only changed rows redraw), and **`Duty`** is locked/greyed out unless **`Square`** is selected.
   - Bottom bar clearly shows what the **Wheel (`◄►`)** and **`▲ / ▼`** buttons change right now — no guessing!
 - **Control the scope from your browser (`web/`)**
   - No install or build step needed — opens directly in **Chrome or Edge** (desktop).
