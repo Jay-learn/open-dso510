@@ -365,6 +365,7 @@ static void do_autozero(void) {
     cal = tmp;
     zeroed = 1;
     apply_time();
+    ui_persist_set(st.persist);
     redraw_all();
     toast(" ZERO done    ", 2000);
 }
@@ -464,6 +465,7 @@ static void hook_log_stop(void) {
     apply_time();                         /* back to the scope's own timebase */
     settle_until = millis() + FE_SETTLE_MS;
     have_trace = 0;
+    ui_persist_clear();
     redraw_all();
 }
 
@@ -717,6 +719,7 @@ int main(void) {
     idle_since = millis();
     gendac_init(); gen_apply();
     apply_time();
+    ui_persist_set(st.persist);
     redraw_all();
     backlight(1);
     if (UNCAL()) toast("No factory cal", 3000);
@@ -749,13 +752,14 @@ int main(void) {
         if (chg & ACT_POWEROFF) power_down();
         if (chg & CHG_TIME) { adc_abort(); armed = 0;
                          fe_settle_need = 0;      /* only the offset step of this timebase change counts */
-                         apply_time(); have_trace = 0;
+                         apply_time(); have_trace = 0; ui_persist_clear();
                          uint32_t need = fe_settle_need > FE_SETTLE_MS ? fe_settle_need : FE_SETTLE_MS;
                          fe_settle_need = 0; settle_for(need); }
         if (chg & CHG_FE) {
             adc_abort(); armed = 0; apply_fe(); settle_for(FE_SETTLE_MS);
-            if (st.vdiv != trace_vdiv || st.probe_x10 != trace_x10 || st.offset != trace_off) have_trace = 0;   /* held volts would be mis-scaled / off-zero */
+            if (st.vdiv != trace_vdiv || st.probe_x10 != trace_x10 || st.offset != trace_off) { have_trace = 0; ui_persist_clear(); }   /* held volts would be mis-scaled / off-zero */
         }
+        if (chg & CHG_PERSIST) ui_persist_set(st.persist);
         if (chg & CHG_RUN) { adc_abort(); armed = 0; }
         if (chg & CHG_GEN) gen_apply();
         if (chg & CHG_SCREEN) redraw_all();
@@ -777,10 +781,11 @@ int main(void) {
                 toast(r, 2500);
             }
         }
-        if (chg & ACT_AUTOSET) { do_autoset(); stream_state(); }
-        if (chg & ACT_AUTOZERO) { do_autozero(); stream_state(); }
+        if (chg & ACT_AUTOSET) { ui_persist_clear(); do_autoset(); stream_state(); }
+        if (chg & ACT_AUTOZERO) { ui_persist_clear(); do_autozero(); stream_state(); }
 
         if (st.run && !st.menu_open && !st.gen_open) {
+            ui_persist_tick(millis());
             if (!armed) {
                 if ((int32_t)(millis() - settle_until) >= 0) {   /* not while the front end settles */
                     cap_start(); armed = 1; armed_at = millis();

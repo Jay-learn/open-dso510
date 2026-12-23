@@ -8,7 +8,7 @@ static void test_control_meas(void) {
     state_defaults(&s);
     CHECK_EQ(s.meas_sel[0], MEAS_FREQ); CHECK_EQ(s.meas_sel[1], MEAS_DUTY_P); CHECK_EQ(s.meas_sel[2], MEAS_VPP);
     CHECK_EQ(s.auto_off, 2);
-    CHECK_EQ(AUTO_OFF_NUM, 4); CHECK_EQ(MENU_ITEMS, 9);
+    CHECK_EQ(AUTO_OFF_NUM, 4); CHECK_EQ(MENU_ITEMS, 10); CHECK_EQ(PERSIST_NUM, 4);
     CHECK_EQ(auto_off_min[0], 0); CHECK_EQ(auto_off_min[1], 5); CHECK_EQ(auto_off_min[2], 10); CHECK_EQ(auto_off_min[3], 30);
     control_handle(&s, K(KEV_LONG, KEY_MODE));
     for (int i = 0; i < 5; i++) control_handle(&s, K(KEV_SHORT, KEY_DOWN));
@@ -34,6 +34,17 @@ static void test_control_meas(void) {
     CHECK_EQ(s.auto_off, 0);
     CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_L)), CHG_MENU);
     CHECK_EQ(s.auto_off, 3);
+    control_handle(&s, K(KEV_SHORT, KEY_DOWN));
+    CHECK_EQ(s.menu_item, 9);
+    CHECK_EQ(s.persist, PERSIST_OFF);
+    CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_R)), CHG_MENU | CHG_PERSIST);
+    CHECK_EQ(s.persist, PERSIST_500MS);
+    CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_R)), CHG_MENU | CHG_PERSIST);
+    CHECK_EQ(s.persist, PERSIST_1S);
+    CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_R)), CHG_MENU | CHG_PERSIST);
+    CHECK_EQ(s.persist, PERSIST_INF);
+    CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_R)), CHG_MENU | CHG_PERSIST);
+    CHECK_EQ(s.persist, PERSIST_OFF);
     /* wheel press on row 6 closes the menu */
     s.menu_item = 6;
     CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_PRESS)), CHG_SCREEN);
@@ -98,7 +109,7 @@ void test_control(void) {
     control_handle(&s, K(KEV_SHORT, KEY_UP));
     control_handle(&s, K(KEV_SHORT, KEY_UP));
     control_handle(&s, K(KEV_SHORT, KEY_UP));
-    CHECK_EQ(s.menu_item, 8);                              /* wraps */
+    CHECK_EQ(s.menu_item, 9);                              /* wraps */
     CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_MODE)), CHG_SCREEN);
     CHECK_EQ(s.menu_open, 0);
 
@@ -158,13 +169,13 @@ void test_control_gen(void) {
     CHECK_EQ(s.menu_open, 1);
     for (int i = 0; i < 4; i++) control_handle(&s, K(KEV_SHORT, KEY_DOWN));
     CHECK_EQ(s.menu_item, 4);
-    for (int i = 0; i < 4; i++) control_handle(&s, K(KEV_SHORT, KEY_DOWN));
-    CHECK_EQ(s.menu_item, 8);
+    for (int i = 0; i < 5; i++) control_handle(&s, K(KEV_SHORT, KEY_DOWN));
+    CHECK_EQ(s.menu_item, 9);
     control_handle(&s, K(KEV_SHORT, KEY_DOWN));
-    CHECK_EQ(s.menu_item, 0);                                         /* wraps over 9 items */
+    CHECK_EQ(s.menu_item, 0);                                         /* wraps over 10 items */
     control_handle(&s, K(KEV_SHORT, KEY_UP));
-    CHECK_EQ(s.menu_item, 8);
-    for (int i = 0; i < 4; i++) control_handle(&s, K(KEV_SHORT, KEY_UP));
+    CHECK_EQ(s.menu_item, 9);
+    for (int i = 0; i < 5; i++) control_handle(&s, K(KEV_SHORT, KEY_UP));
     CHECK_EQ(s.menu_item, 4);
     CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_R)), CHG_SCREEN);
     CHECK_EQ(s.menu_open, 0); CHECK_EQ(s.gen_open, 1); CHECK_EQ(s.gen_item, 0);

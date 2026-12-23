@@ -47,6 +47,64 @@ static char     g_prev_gen_vals[GEN_ROWS][18];
 static uint32_t g_prev_gen_mhz;
 static uint8_t  g_prev_gen_dc;
 
+/* 2-bit-per-pixel persistence cloud: 300 cols x 11 words (176 rows * 2 bits) = 13,200 B. */
+#define PERSIST_WORDS ((PLOT_H + 15) / 16)
+static uint32_t g_persist[PLOT_W][PERSIST_WORDS];
+static uint8_t  g_persist_mode;
+static uint32_t g_persist_next_ms;
+
+static const uint16_t g_persist_col[4] = {
+    0,
+    RGB565(0x3D, 0x33, 0x0A),  /* age 1: dim fading ember */
+    RGB565(0x78, 0x64, 0x0E),  /* age 2: mid warm amber */
+    RGB565(0xB8, 0x9C, 0x10),  /* age 3: bright recent trail */
+};
+
+static inline uint8_t persist_get(int x, int y) {
+    return (uint8_t)((g_persist[x][y >> 4] >> ((y & 15) << 1)) & 3u);
+}
+
+static inline void persist_stamp_span(int x, int y0, int y1) {
+    if (y0 < 0) y0 = 0;
+    if (y1 >= PLOT_H) y1 = PLOT_H - 1;
+    for (int y = y0; y <= y1; y++) {
+        g_persist[x][y >> 4] |= (3u << ((y & 15) << 1));
+    }
+}
+
+static inline uint32_t decay_u32(uint32_t w) {
+    uint32_t nz = ((w >> 1) | w) & 0x55555555u;
+    return w - nz;   /* 3->2, 2->1, 1->0, 0->0 across all 16 pixels at once */
+}
+
+void ui_persist_clear(void) {
+    for (int x = 0; x < PLOT_W; x++) {
+        for (int w = 0; w < PERSIST_WORDS; w++) g_persist[x][w] = 0;
+    }
+}
+
+void ui_persist_set(uint8_t mode) {
+    if (mode >= PERSIST_NUM) mode = PERSIST_OFF;
+    if (mode == g_persist_mode) return;
+    g_persist_mode = mode;
+    g_persist_next_ms = 0;
+    ui_persist_clear();
+}
+
+void ui_persist_tick(uint32_t now_ms) {
+    if (g_persist_mode != PERSIST_500MS && g_persist_mode != PERSIST_1S) return;
+    uint32_t step = (g_persist_mode == PERSIST_500MS) ? 167u : 333u;
+    if (g_persist_next_ms == 0) { g_persist_next_ms = now_ms + step; return; }
+    if ((int32_t)(now_ms - g_persist_next_ms) < 0) return;
+    g_persist_next_ms = now_ms + step;
+    for (int x = 0; x < PLOT_W; x++) {
+        for (int w = 0; w < PERSIST_WORDS; w++) {
+            uint32_t v = g_persist[x][w];
+            if (v) g_persist[x][w] = decay_u32(v);
+        }
+    }
+}
+
 static int str_eq(const char *a, const char *b) {
     while (*a && *a == *b) { a++; b++; }
     return *a == *b;
@@ -328,9 +386,18 @@ static void draw_col(int x, int y0, int y1) {
     else if ((x % DIV_X) == 0) ck = 2;
     else if ((x % SUB_X) == 0) ck = 3;
 
+    if (g_persist_mode && y0 >= 0) persist_stamp_span(x, y0, y1);
+
     lcd_window((uint16_t)(PLOT_X + x), PLOT_Y, (uint16_t)(PLOT_X + x), (uint16_t)(PLOT_Y + PLOT_H - 1));
     if (y0 < 0) {
-        for (int y = 0; y < PLOT_H; y++) lcd_push(grid_px(x, y, ck));
+        if (!g_persist_mode) {
+            for (int y = 0; y < PLOT_H; y++) lcd_push(grid_px(x, y, ck));
+        } else {
+            for (int y = 0; y < PLOT_H; y++) {
+                uint8_t pa = persist_get(x, y);
+                lcd_push(pa ? g_persist_col[pa] : grid_px(x, y, ck));
+            }
+        }
         return;
     }
 #if UI_PHOSPHOR_ENVELOPE
@@ -341,12 +408,23 @@ static void draw_col(int x, int y0, int y1) {
             else lcd_push(UI_C_CH1);
         } else if (y == y0 - 1 || y == y1 + 1) {
             lcd_push(UI_C_CH1_GLOW);
+        } else if (g_persist_mode) {
+            uint8_t pa = persist_get(x, y);
+            lcd_push(pa ? g_persist_col[pa] : grid_px(x, y, ck));
         } else {
             lcd_push(grid_px(x, y, ck));
         }
     }
 #else
-    for (int y = 0; y < PLOT_H; y++) lcd_push((y >= y0 && y <= y1) ? UI_C_CH1 : grid_px(x, y, ck));
+    for (int y = 0; y < PLOT_H; y++) {
+        if (y >= y0 && y <= y1) lcd_push(UI_C_CH1);
+        else if (g_persist_mode) {
+            uint8_t pa = persist_get(x, y);
+            lcd_push(pa ? g_persist_col[pa] : grid_px(x, y, ck));
+        } else {
+            lcd_push(grid_px(x, y, ck));
+        }
+    }
 #endif
 }
 
@@ -402,6 +480,16 @@ void ui_draw_static(void) {
     lcd_fill(0, DOCK_Y + 1, LCD_W, LCD_H - DOCK_Y - 1, UI_C_DOCK);
 }
 
+static void draw_trig_caret(int trig_pos) {
+    int tx = PLOT_X + trig_pos;
+    if (tx < PLOT_X) tx = PLOT_X;
+    if (tx > PLOT_X + PLOT_W - 1) tx = PLOT_X + PLOT_W - 1;
+    hspan(tx - 3, FRAME_Y0 - 1, 7, UI_C_MAGENTA);
+    hspan(tx - 2, FRAME_Y0,     5, UI_C_MAGENTA);
+    hspan(tx - 1, FRAME_Y0 + 1, 3, UI_C_MAGENTA);
+    put_px(tx,    FRAME_Y0 + 2,    UI_C_MAGENTA);
+}
+
 void ui_draw_trace(const span_t *sp) {
     g_menu_drawn = 0;
     g_gen_drawn = 0;
@@ -409,6 +497,8 @@ void ui_draw_trace(const span_t *sp) {
         if (sp[x].lo < 0) draw_col(x, -1, -1);
         else draw_col(x, code_to_y(sp[x].hi), code_to_y(sp[x].lo));
     }
+    /* Keep the full crisp ▼ trigger caret painted on top of every frame! */
+    draw_trig_caret(g_last_trig_pos);
     if (!g_last_run && g_last_trig_pos != PLOT_W / 2) {
         g_dt_overlay_drawn = 0;   /* columns just painted underneath */
         draw_dt_badge(1);
@@ -459,13 +549,10 @@ void ui_draw_markers(const scope_state_t *s) {
     }
     hspan(0, FRAME_Y0 - 1, LCD_W, UI_C_GRID);
     hspan(PLOT_X - 1, FRAME_Y0, PLOT_W + 2, UI_C_GRID);
+    draw_trig_caret(s->trig_pos);
     int tx = PLOT_X + s->trig_pos;
     if (tx < PLOT_X) tx = PLOT_X;
     if (tx > PLOT_X + PLOT_W - 1) tx = PLOT_X + PLOT_W - 1;
-    hspan(tx - 3, FRAME_Y0 - 1, 7, UI_C_MAGENTA);
-    hspan(tx - 2, FRAME_Y0,     5, UI_C_MAGENTA);
-    hspan(tx - 1, FRAME_Y0 + 1, 3, UI_C_MAGENTA);
-    put_px(tx,    FRAME_Y0 + 2,    UI_C_MAGENTA);
     g_prev_tx = (int16_t)(tx - PLOT_X);
 
     /* When stopped and panned away from center, show Δt pill in graticule */
@@ -677,16 +764,18 @@ static char *fmt_hz_mhz(char *b, uint32_t mhz, int w) {
 
 void ui_draw_menu(const scope_state_t *s) {
     static const char *labels[MENU_ITEMS] = {"Coupling", "Probe", "Trigger", "Edge", "Generator",
-                                             "Meas 1", "Meas 2", "Meas 3", "Auto off"};
+                                             "Meas 1", "Meas 2", "Meas 3", "Auto off", "Persist"};
     static const char *off_names[AUTO_OFF_NUM] = {"Off", "5 min", "10 min", "30 min"};
+    static const char *pers_names[PERSIST_NUM] = {"Off", "500 ms", "1 s", "Inf"};
     static const char *trig_names[] = {"Auto", "Normal", "Single"};
     const char *vals[MENU_ITEMS] = {
         s->coupling_dc ? "DC" : "AC", s->probe_x10 ? "10X" : "1X",
         trig_names[s->trig_mode], s->edge ? "Falling" : "Rising", "open >",
         meas_name(s->meas_sel[0]), meas_name(s->meas_sel[1]), meas_name(s->meas_sel[2]),
         off_names[s->auto_off < AUTO_OFF_NUM ? s->auto_off : 0],
+        pers_names[s->persist < PERSIST_NUM ? s->persist : 0],
     };
-    const int mx = 42, my = 26, mw = 236, mh = 166;
+    const int mx = 42, my = 24, mw = 236, mh = 170;
     int full = !g_menu_drawn;
     g_gen_drawn = 0;
     if (full) {
@@ -701,18 +790,18 @@ void ui_draw_menu(const scope_state_t *s) {
         int sel = (i == s->menu_item);
         int was_sel = (i == g_prev_menu_item);
         if (!full && sel == was_sel && str_eq(vals[i], g_prev_menu_vals[i])) continue;
-        int ry = my + 24 + i * 15;
+        int ry = my + 23 + i * 14;
         uint16_t bg = sel ? UI_C_PANEL_HI : UI_C_PANEL;
         if (sel) {
-            ui_fill_round_rect(mx + 6, ry, mw - 12, 14, 2, bg, UI_C_CH1);
-            lcd_fill(mx + 6, ry + 2, 3, 10, UI_C_CH1);
+            ui_fill_round_rect(mx + 6, ry, mw - 12, 13, 2, bg, UI_C_CH1);
+            lcd_fill(mx + 6, ry + 2, 3, 9, UI_C_CH1);
         } else {
-            lcd_fill(mx + 6, ry, mw - 12, 14, bg);
+            lcd_fill(mx + 6, ry, mw - 12, 13, bg);
         }
-        ui_text5x7(mx + 14, ry + 4, labels[i], sel ? UI_C_TEXT : UI_C_MUTED, bg, 1);
-        ui_text5x7(mx + 114, ry + 4, "\x01", sel ? UI_C_CH1 : UI_C_DIM, bg, 1);
-        ui_text5x7(mx + 124, ry + 4, vals[i], UI_C_CH1, bg, 1);
-        ui_text5x7(mx + mw - 18, ry + 4, "\x02", sel ? UI_C_CH1 : UI_C_DIM, bg, 1);
+        ui_text5x7(mx + 14, ry + 3, labels[i], sel ? UI_C_TEXT : UI_C_MUTED, bg, 1);
+        ui_text5x7(mx + 114, ry + 3, "\x01", sel ? UI_C_CH1 : UI_C_DIM, bg, 1);
+        ui_text5x7(mx + 124, ry + 3, vals[i], UI_C_CH1, bg, 1);
+        ui_text5x7(mx + mw - 18, ry + 3, "\x02", sel ? UI_C_CH1 : UI_C_DIM, bg, 1);
         str_copy_n(g_prev_menu_vals[i], vals[i], sizeof g_prev_menu_vals[i]);
     }
     g_prev_menu_item = (int8_t)s->menu_item;

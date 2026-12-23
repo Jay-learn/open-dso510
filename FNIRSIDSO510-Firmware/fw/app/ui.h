@@ -52,6 +52,9 @@ void ui_draw_gen_marker(int on);           /* top bar GEN pill */
 void ui_draw_usb(int state);               /* top bar USB pill: 0=off, 1=streaming, 2=connected */
 void ui_draw_logger(uint32_t rate_hz, uint32_t sent, uint32_t dropped, float vmin, float vmax, float vmean,
                     float vdiv_v);
+void ui_persist_set(uint8_t mode);         /* PERSIST_OFF / _500MS / _1S / _INF */
+void ui_persist_clear(void);
+void ui_persist_tick(uint32_t now_ms);     /* decay 2-bit persistence bitmap */
 
 /* Dependency-free drawing helpers exported for reuse / host sim tests. */
 void ui_fill_round_rect(int x, int y, int w, int h, int r, uint16_t fill, uint16_t border);

@@ -10,6 +10,7 @@ void state_defaults(scope_state_t *s) {
     s->trig_mode = TRIG_AUTO; s->edge = 0; s->coupling_dc = 1; s->probe_x10 = 0;
     s->run = 1; s->ctl = CTL_TIME_VOLT; s->menu_open = 0; s->menu_item = 0;
     s->meas_sel[0] = MEAS_FREQ; s->meas_sel[1] = MEAS_DUTY_P; s->meas_sel[2] = MEAS_VPP; s->auto_off = 2;
+    s->persist = PERSIST_OFF;
     gen_defaults(&s->gen); s->gen_open = 0; s->gen_item = 0;
 }
 
@@ -63,6 +64,7 @@ static uint32_t menu_key(scope_state_t *s, int k, int t, int tap) {
             return CHG_MENU | CHG_MEAS;
         }
         case 8: s->auto_off = (uint8_t)((s->auto_off + AUTO_OFF_NUM + d) % AUTO_OFF_NUM); return CHG_MENU;
+        case 9: s->persist = (uint8_t)((s->persist + PERSIST_NUM + d) % PERSIST_NUM); return CHG_MENU | CHG_PERSIST;
         }
     }
     return 0;
