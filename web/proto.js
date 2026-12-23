@@ -310,7 +310,7 @@
     async connect() {
       if (!SerialLink.supported()) throw new Error("Web Serial requires Chrome or Edge (desktop).");
       this.port = await navigator.serial.requestPort({
-        filters: [{ usbVendorId: 0x2E3C, usbProductId: 0x5720 }, {}]
+        filters: [{ usbVendorId: 0x2E3C, usbProductId: 0x5720 }]
       });
       await this.port.open({ baudRate: 115200, bufferSize: 65536 });
       this.writer = this.port.writable.getWriter();

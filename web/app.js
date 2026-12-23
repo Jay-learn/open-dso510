@@ -877,6 +877,33 @@
     $("tkFrame").textContent = `Frame ${frameCount}`;
     if (serialLink) $("tkErr").textContent = `CRC err ${serialLink.decoder.badCrc}`;
 
+    if (mode === "live" && !remoteCtrl && f.meta) {
+      const vi = P.VDIV_MV.indexOf(f.meta.vdivMv);
+      const tiMatches = [];
+      P.TDIV_NS.forEach((ns, i) => { if (P.rateForTdivNs(ns).rateHz === f.meta.rateHz) tiMatches.push(i); });
+      const ti = tiMatches.length === 1 ? tiMatches[0] : -1;
+      const off = Math.max(-100, Math.min(100, f.meta.zeroCode - P.ADC_CENTER));
+      const tl = Math.max(0, Math.min(255, f.meta.trigLevelCode));
+      const changed =
+        (vi >= 0 && state.vdiv !== vi) ||
+        (ti >= 0 && state.tdiv !== ti) ||
+        state.couplingDc !== !!f.meta.couplingDc ||
+        state.probeX10 !== !!f.meta.probeX10 ||
+        state.trigMode !== f.meta.trigMode ||
+        state.edge !== f.meta.edge ||
+        state.offset !== off ||
+        state.trigLevel !== tl;
+      if (vi >= 0) state.vdiv = vi;
+      if (ti >= 0) state.tdiv = ti;
+      state.couplingDc = !!f.meta.couplingDc;
+      state.probeX10 = !!f.meta.probeX10;
+      state.trigMode = f.meta.trigMode;
+      state.edge = f.meta.edge;
+      state.offset = off;
+      state.trigLevel = tl;
+      if (changed) syncUI();
+    }
+
     if (!frozen) {
       syncDefaultViewport(f);
       persistFrames.push(f);
