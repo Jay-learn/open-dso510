@@ -36,6 +36,27 @@ static int16_t  g_last_trig_pos = PLOT_W / 2;
 static uint32_t g_last_tdiv_ns = 1000000u;
 static uint8_t  g_dt_overlay_drawn;
 static int16_t  g_dt_x0, g_dt_w;   /* int16_t: x0 can exceed 255 on right edge */
+static int16_t  g_prev_tx = -1;
+static uint8_t  g_menu_drawn;
+static int8_t   g_prev_menu_item = -1;
+static char     g_prev_menu_vals[MENU_ITEMS][16];
+static uint8_t  g_gen_drawn;
+static int8_t   g_prev_gen_item = -1;
+static uint8_t  g_prev_gen_dim[GEN_ROWS];
+static char     g_prev_gen_vals[GEN_ROWS][18];
+static uint32_t g_prev_gen_mhz;
+static uint8_t  g_prev_gen_dc;
+
+static int str_eq(const char *a, const char *b) {
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static void str_copy_n(char *dst, const char *src, int n) {
+    int i = 0;
+    while (src[i] && i < n - 1) { dst[i] = src[i]; i++; }
+    dst[i] = 0;
+}
 
 /* ---- Fast pixel helpers ------------------------------------------------- */
 static inline void put_px(int x, int y, uint16_t c) {
@@ -367,6 +388,9 @@ static void draw_dt_badge(int show) {
 void ui_draw_static(void) {
     init_row_kinds();
     g_dt_overlay_drawn = 0;
+    g_prev_tx = -1;
+    g_menu_drawn = 0;
+    g_gen_drawn = 0;
     lcd_fill(0, 0, LCD_W, LCD_H, UI_C_BG);
     lcd_fill(0, 0, LCD_W, TOP_BAR_H, UI_C_PANEL);
     hspan(0, TOP_BAR_H, LCD_W, UI_C_GRID);
@@ -379,6 +403,8 @@ void ui_draw_static(void) {
 }
 
 void ui_draw_trace(const span_t *sp) {
+    g_menu_drawn = 0;
+    g_gen_drawn = 0;
     for (int x = 0; x < PLOT_W; x++) {
         if (sp[x].lo < 0) draw_col(x, -1, -1);
         else draw_col(x, code_to_y(sp[x].hi), code_to_y(sp[x].lo));
@@ -420,7 +446,18 @@ void ui_draw_markers(const scope_state_t *s) {
     vspan(313, ty - 2, 5, UI_C_CYAN);
     lcd_fill(314, ty - 3, 5, 7, UI_C_CYAN);
 
-    /* Top graticule border strip: magenta "▼" trigger horizontal position caret */
+    /* Top graticule border strip: restore old caret rows (y=20,21 + 2 plot tip rows) cleanly */
+    if (g_prev_tx >= 0) {
+        int px0 = g_prev_tx - 1, px1 = g_prev_tx + 1;
+        if (px0 < 0) px0 = 0;
+        if (px1 >= PLOT_W) px1 = PLOT_W - 1;
+        for (int gx = px0; gx <= px1; gx++) {
+            int ck = (gx == PLOT_W / 2) ? 1 : ((gx % DIV_X) == 0 ? 2 : ((gx % SUB_X) == 0 ? 3 : 0));
+            put_px(PLOT_X + gx, FRAME_Y0 + 1, grid_px(gx, 0, ck));
+            put_px(PLOT_X + gx, FRAME_Y0 + 2, grid_px(gx, 1, ck));
+        }
+    }
+    hspan(0, FRAME_Y0 - 1, LCD_W, UI_C_GRID);
     hspan(PLOT_X - 1, FRAME_Y0, PLOT_W + 2, UI_C_GRID);
     int tx = PLOT_X + s->trig_pos;
     if (tx < PLOT_X) tx = PLOT_X;
@@ -429,6 +466,7 @@ void ui_draw_markers(const scope_state_t *s) {
     hspan(tx - 2, FRAME_Y0,     5, UI_C_MAGENTA);
     hspan(tx - 1, FRAME_Y0 + 1, 3, UI_C_MAGENTA);
     put_px(tx,    FRAME_Y0 + 2,    UI_C_MAGENTA);
+    g_prev_tx = (int16_t)(tx - PLOT_X);
 
     /* When stopped and panned away from center, show Δt pill in graticule */
     draw_dt_badge(!s->run && s->trig_pos != PLOT_W / 2);
@@ -649,14 +687,21 @@ void ui_draw_menu(const scope_state_t *s) {
         off_names[s->auto_off < AUTO_OFF_NUM ? s->auto_off : 0],
     };
     const int mx = 42, my = 26, mw = 236, mh = 166;
-    ui_fill_round_rect(mx, my, mw, mh, 5, UI_C_PANEL, UI_C_CYAN);
-    ui_fill_round_rect(mx + 2, my + 2, mw - 4, 18, 3, UI_C_CYAN, UI_C_CYAN);
-    ui_text5x7(mx + 8, my + 8, "SETTINGS", UI_C_BG, UI_C_CYAN, 1);
-    ui_text5x7(mx + mw - 66, my + 8, "MODE:CLOSE", UI_C_BG, UI_C_CYAN, 1);
+    int full = !g_menu_drawn;
+    g_gen_drawn = 0;
+    if (full) {
+        ui_fill_round_rect(mx, my, mw, mh, 5, UI_C_PANEL, UI_C_CYAN);
+        ui_fill_round_rect(mx + 2, my + 2, mw - 4, 18, 3, UI_C_CYAN, UI_C_CYAN);
+        ui_text5x7(mx + 8, my + 8, "SETTINGS", UI_C_BG, UI_C_CYAN, 1);
+        ui_text5x7(mx + mw - 66, my + 8, "MODE:CLOSE", UI_C_BG, UI_C_CYAN, 1);
+        g_menu_drawn = 1;
+    }
 
     for (int i = 0; i < MENU_ITEMS; i++) {
-        int ry = my + 24 + i * 15;
         int sel = (i == s->menu_item);
+        int was_sel = (i == g_prev_menu_item);
+        if (!full && sel == was_sel && str_eq(vals[i], g_prev_menu_vals[i])) continue;
+        int ry = my + 24 + i * 15;
         uint16_t bg = sel ? UI_C_PANEL_HI : UI_C_PANEL;
         if (sel) {
             ui_fill_round_rect(mx + 6, ry, mw - 12, 14, 2, bg, UI_C_CH1);
@@ -668,7 +713,9 @@ void ui_draw_menu(const scope_state_t *s) {
         ui_text5x7(mx + 114, ry + 4, "\x01", sel ? UI_C_CH1 : UI_C_DIM, bg, 1);
         ui_text5x7(mx + 124, ry + 4, vals[i], UI_C_CH1, bg, 1);
         ui_text5x7(mx + mw - 18, ry + 4, "\x02", sel ? UI_C_CH1 : UI_C_DIM, bg, 1);
+        str_copy_n(g_prev_menu_vals[i], vals[i], sizeof g_prev_menu_vals[i]);
     }
+    g_prev_menu_item = (int8_t)s->menu_item;
 }
 
 void ui_draw_gen(const scope_state_t *s, uint32_t actual_mhz) {
@@ -688,15 +735,25 @@ void ui_draw_gen(const scope_state_t *s, uint32_t actual_mhz) {
     p = fmt_u(b, g->duty_pct, 1); for (k = 0; p[k]; k++) v[5][k] = p[k]; v[5][k++] = '%'; v[5][k] = 0;
 
     const int gx = 42, gy = 34, gw = 236, gh = 152;
-    ui_fill_round_rect(gx, gy, gw, gh, 5, UI_C_PANEL, UI_C_ORANGE);
-    ui_fill_round_rect(gx + 2, gy + 2, gw - 4, 18, 3, UI_C_ORANGE, UI_C_ORANGE);
-    ui_text5x7(gx + 8, gy + 8, "SIGNAL GENERATOR", UI_C_BG, UI_C_ORANGE, 1);
-    ui_text5x7(gx + gw - 66, gy + 8, "MODE:CLOSE", UI_C_BG, UI_C_ORANGE, 1);
+    int full = !g_gen_drawn;
+    uint8_t is_dc = (uint8_t)(g->wave == GEN_DC);
+    g_menu_drawn = 0;
+    if (full) {
+        ui_fill_round_rect(gx, gy, gw, gh, 5, UI_C_PANEL, UI_C_ORANGE);
+        ui_fill_round_rect(gx + 2, gy + 2, gw - 4, 18, 3, UI_C_ORANGE, UI_C_ORANGE);
+        ui_text5x7(gx + 8, gy + 8, "SIGNAL GENERATOR", UI_C_BG, UI_C_ORANGE, 1);
+        ui_text5x7(gx + gw - 66, gy + 8, "MODE:CLOSE", UI_C_BG, UI_C_ORANGE, 1);
+        ui_text5x7(gx + 14, gy + 126, "ACTUAL:", UI_C_MUTED, UI_C_PANEL, 1);
+        ui_text5x7(gx + 14, gy + 138, "PRESS WHEEL ON FREQ: FINE", UI_C_DIM, UI_C_PANEL, 1);
+        g_gen_drawn = 1;
+    }
 
     for (int i = 0; i < GEN_ROWS; i++) {
-        int ry = gy + 26 + i * 16;
         int sel = (i == s->gen_item);
-        int dim = (i == 5 && g->wave != GEN_SQUARE) || ((i == 2 || i == 3) && g->wave == GEN_DC);
+        int was_sel = (i == g_prev_gen_item);
+        uint8_t dim = (uint8_t)((i == 5 && g->wave != GEN_SQUARE) || ((i == 2 || i == 3) && is_dc));
+        if (!full && sel == was_sel && dim == g_prev_gen_dim[i] && str_eq(v[i], g_prev_gen_vals[i])) continue;
+        int ry = gy + 26 + i * 16;
         uint16_t bg = sel ? UI_C_PANEL_HI : UI_C_PANEL;
         if (sel) {
             ui_fill_round_rect(gx + 6, ry, gw - 12, 15, 2, bg, UI_C_ORANGE);
@@ -708,12 +765,18 @@ void ui_draw_gen(const scope_state_t *s, uint32_t actual_mhz) {
         ui_text5x7(gx + 114, ry + 4, "\x01", sel ? UI_C_ORANGE : UI_C_DIM, bg, 1);
         ui_text5x7(gx + 124, ry + 4, v[i], dim ? UI_C_DIM : (i == 0 && g->on ? UI_C_GREEN : UI_C_CH1), bg, 1);
         ui_text5x7(gx + gw - 18, ry + 4, "\x02", sel ? UI_C_ORANGE : UI_C_DIM, bg, 1);
+        g_prev_gen_dim[i] = dim;
+        str_copy_n(g_prev_gen_vals[i], v[i], sizeof g_prev_gen_vals[i]);
     }
+    g_prev_gen_item = (int8_t)s->gen_item;
 
-    char a[24];
-    ui_text5x7(gx + 14, gy + 126, "ACTUAL:", UI_C_MUTED, UI_C_PANEL, 1);
-    ui_text5x7(gx + 60, gy + 126, g->wave == GEN_DC ? "DC LEVEL" : fmt_hz_mhz(a, actual_mhz, 12), UI_C_TEXT, UI_C_PANEL, 1);
-    ui_text5x7(gx + 14, gy + 138, "PRESS WHEEL ON FREQ: FINE", UI_C_DIM, UI_C_PANEL, 1);
+    if (full || actual_mhz != g_prev_gen_mhz || is_dc != g_prev_gen_dc) {
+        char a[24];
+        lcd_fill(gx + 60, gy + 125, 110, 10, UI_C_PANEL);
+        ui_text5x7(gx + 60, gy + 126, is_dc ? "DC LEVEL" : fmt_hz_mhz(a, actual_mhz, 12), UI_C_TEXT, UI_C_PANEL, 1);
+        g_prev_gen_mhz = actual_mhz;
+        g_prev_gen_dc = is_dc;
+    }
 }
 
 /* ---- USB Logger screen (showcases scaled 12x16 bitmap typography) -------- */
