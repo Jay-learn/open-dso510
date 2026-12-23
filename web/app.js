@@ -284,6 +284,7 @@
       updateLogSummary();
     }
     syncInspectorValues();
+    renderMeasTables();
   }
 
   function bindScopeInspector() {
