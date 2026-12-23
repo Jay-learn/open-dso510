@@ -32,7 +32,10 @@ static uint32_t gen_key(scope_state_t *s, int k, int t, int tap) {
             if (g->wave == GEN_DC) g->dc_dv = (uint8_t)clampi(g->dc_dv + d, 0, GEN_OFF_MAX_DV);
             else g->offset_dv = (uint8_t)clampi(g->offset_dv + d, 0, GEN_OFF_MAX_DV);
             break;
-        default: g->duty_pct = (uint8_t)clampi(g->duty_pct + d, 1, 99); break;
+        default:
+            if (g->wave != GEN_SQUARE) return 0;   /* duty only applies to Square wave */
+            g->duty_pct = (uint8_t)clampi(g->duty_pct + d, 1, 99);
+            break;
         }
         gen_clamp(g);
         if (g->on == old.on && g->wave == old.wave && g->fine == old.fine && g->duty_pct == old.duty_pct &&

@@ -821,7 +821,12 @@ void ui_draw_gen(const scope_state_t *s, uint32_t actual_mhz) {
     v[2][k] = 0;
     fmt_dv(v[3], g->amp_dv);
     fmt_dv(v[4], g->wave == GEN_DC ? g->dc_dv : g->offset_dv);
-    p = fmt_u(b, g->duty_pct, 1); for (k = 0; p[k]; k++) v[5][k] = p[k]; v[5][k++] = '%'; v[5][k] = 0;
+    p = fmt_u(b, g->duty_pct, 1); for (k = 0; p[k]; k++) v[5][k] = p[k]; v[5][k++] = '%';
+    if (g->wave != GEN_SQUARE) {
+        const char *sq = " (Sq)";
+        for (int j = 0; sq[j]; j++) v[5][k++] = sq[j];
+    }
+    v[5][k] = 0;
 
     const int gx = 42, gy = 34, gw = 236, gh = 152;
     int full = !g_gen_drawn;
@@ -844,16 +849,17 @@ void ui_draw_gen(const scope_state_t *s, uint32_t actual_mhz) {
         if (!full && sel == was_sel && dim == g_prev_gen_dim[i] && str_eq(v[i], g_prev_gen_vals[i])) continue;
         int ry = gy + 26 + i * 16;
         uint16_t bg = sel ? UI_C_PANEL_HI : UI_C_PANEL;
+        uint16_t acc = dim ? UI_C_DIM : UI_C_ORANGE;
         if (sel) {
-            ui_fill_round_rect(gx + 6, ry, gw - 12, 15, 2, bg, UI_C_ORANGE);
-            lcd_fill(gx + 6, ry + 2, 3, 11, UI_C_ORANGE);
+            ui_fill_round_rect(gx + 6, ry, gw - 12, 15, 2, bg, acc);
+            lcd_fill(gx + 6, ry + 2, 3, 11, acc);
         } else {
             lcd_fill(gx + 6, ry, gw - 12, 15, bg);
         }
-        ui_text5x7(gx + 14, ry + 4, labels[i], sel ? UI_C_TEXT : UI_C_MUTED, bg, 1);
-        ui_text5x7(gx + 114, ry + 4, "\x01", sel ? UI_C_ORANGE : UI_C_DIM, bg, 1);
+        ui_text5x7(gx + 14, ry + 4, labels[i], dim ? UI_C_DIM : (sel ? UI_C_TEXT : UI_C_MUTED), bg, 1);
+        ui_text5x7(gx + 114, ry + 4, "\x01", dim ? UI_C_GRID : (sel ? UI_C_ORANGE : UI_C_DIM), bg, 1);
         ui_text5x7(gx + 124, ry + 4, v[i], dim ? UI_C_DIM : (i == 0 && g->on ? UI_C_GREEN : UI_C_CH1), bg, 1);
-        ui_text5x7(gx + gw - 18, ry + 4, "\x02", sel ? UI_C_ORANGE : UI_C_DIM, bg, 1);
+        ui_text5x7(gx + gw - 18, ry + 4, "\x02", dim ? UI_C_GRID : (sel ? UI_C_ORANGE : UI_C_DIM), bg, 1);
         g_prev_gen_dim[i] = dim;
         str_copy_n(g_prev_gen_vals[i], v[i], sizeof g_prev_gen_vals[i]);
     }

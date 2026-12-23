@@ -207,6 +207,9 @@ void test_control_gen(void) {
     for (int i = 0; i < 40; i++) control_handle(&s, K(KEV_REPEAT, KEY_WHEEL_R));
     CHECK_EQ(s.gen.offset_dv, 21);                                    /* clamped: 1.9 Vpp fits up to 2.1 V centre */
     control_handle(&s, K(KEV_SHORT, KEY_DOWN));                       /* row 5: duty */
+    CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_L)), 0);       /* locked on GEN_EXP_FALL */
+    CHECK_EQ(s.gen.duty_pct, 50);
+    s.gen.wave = GEN_SQUARE;
     control_handle(&s, K(KEV_SHORT, KEY_WHEEL_L));
     CHECK_EQ(s.gen.duty_pct, 49);
     control_handle(&s, K(KEV_SHORT, KEY_DOWN));
@@ -232,13 +235,16 @@ void test_control_gen(void) {
     CHECK_EQ(s.menu_open, 0); CHECK_EQ(s.gen_open, 0);
 
     /* no-op wheel edits report no change */
-    state_defaults(&s); s.gen_open = 1; s.gen_item = 5; s.gen.duty_pct = 1;
+    state_defaults(&s); s.gen_open = 1; s.gen_item = 5; s.gen.wave = GEN_SQUARE; s.gen.duty_pct = 1;
     CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_L)), 0);
     CHECK_EQ(s.gen.duty_pct, 1);
     state_defaults(&s); s.gen_open = 1; s.gen_item = 2; s.gen.freq_hz = 50000;
     CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_R)), 0);
     CHECK_EQ(s.gen.freq_hz, 50000);
-    state_defaults(&s); s.gen_open = 1; s.gen_item = 5;
+    state_defaults(&s); s.gen_open = 1; s.gen_item = 5; s.gen.wave = GEN_SINE; s.gen.duty_pct = 50;
+    CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_R)), 0);            /* duty locked on non-Square */
+    CHECK_EQ(s.gen.duty_pct, 50);
+    s.gen.wave = GEN_SQUARE;
     CHECK_EQ(control_handle(&s, K(KEV_SHORT, KEY_WHEEL_R)), CHG_GEN | CHG_GENPAGE | CHG_BARS);
     CHECK_EQ(s.gen.duty_pct, 51);
 
