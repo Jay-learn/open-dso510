@@ -45,11 +45,12 @@
   let lastFft = null;
 
   // Logger state
+  let logSwitchTimer = null;
   const logState = {
     active: false, rateHz: 100000, windowSec: 5,
     samples: new Float32Array(0), times: new Float64Array(0),
     count: 0, dropped: 0, recording: false, csvLines: [],
-    meta: null, vmin: Infinity, vmax: -Infinity, vmean: 0, nextIndex: 0, ring: []
+    meta: null, vmin: Infinity, vmax: -Infinity, vsum: 0, vmean: 0, nextIndex: 0, ring: []
   };
 
   /* ---- Helpers ---- */
@@ -110,6 +111,20 @@
     });
   }
 
+  function updateStateChip() {
+    const f = heldFrame || currentFrame;
+    const chip = $("stateChip");
+    if (frozen) { chip.className = "state-chip stopped"; $("stateLabel").textContent = "Frozen"; }
+    else if (!state.run) { chip.className = "state-chip stopped"; $("stateLabel").textContent = "Stopped"; }
+    else {
+      chip.className = "state-chip";
+      if (f && f.meta.triggered) $("stateLabel").textContent = "Running · triggered";
+      else if (state.trigMode === 1) $("stateLabel").textContent = "Armed · normal";
+      else if (state.trigMode === 2) $("stateLabel").textContent = "Armed · single";
+      else $("stateLabel").textContent = "Running · auto";
+    }
+  }
+
   /* ---- Sync controls from `state` ---- */
   function syncUI() {
     refreshVdivOptions();
@@ -137,14 +152,7 @@
     $("tkBatt").textContent = `BAT ${state.battPct}%`;
     $("tkBatt").className = state.battPct <= 20 ? "err-c" : (state.battPct <= 40 ? "c1" : "ok-c");
 
-    const f = heldFrame || currentFrame;
-    const chip = $("stateChip");
-    if (frozen) { chip.className = "state-chip stopped"; $("stateLabel").textContent = "Frozen"; }
-    else if (!state.run) { chip.className = "state-chip stopped"; $("stateLabel").textContent = "Stopped"; }
-    else {
-      chip.className = "state-chip";
-      $("stateLabel").textContent = f && f.meta.triggered ? "Running · triggered" : "Running · auto";
-    }
+    updateStateChip();
 
     syncInspectorValues();
     updateMarkers();
@@ -258,6 +266,7 @@
       lp.classList.remove("hidden");
       lp.classList.remove("tall");
       $("lowerTitle").textContent = "CONTINUOUS STREAM LOGGER";
+      $("lowerSub").textContent = "";
       $("lowerBody").innerHTML = `<div style="padding:10px;display:flex;gap:20px;flex-wrap:wrap;font-family:var(--mono);font-size:12px" id="logSummary"></div>`;
       insp.appendChild(makePane("logctl", "USB Logger", "Gap-free up to 500 kS/s", `
         <div class="row"><label for="lRate">Sample Rate</label><select id="lRate">${P.LOG_RATES.map(r => `<option value="${r}">${P.fmtSI(r, "S/s", 3, true)}</option>`).join("")}</select></div>
@@ -402,16 +411,27 @@
 
   /* ---- Logger controls ---- */
   function toggleLogger() {
+    clearTimeout(logSwitchTimer);
     logState.active = !logState.active;
     if (logState.active) {
       logState.samples = new Float32Array(0);
       logState.count = 0; logState.dropped = 0; logState.nextIndex = 0;
-      logState.vmin = Infinity; logState.vmax = -Infinity; logState.vmean = 0;
+      logState.vmin = Infinity; logState.vmax = -Infinity; logState.vsum = 0; logState.vmean = 0;
       logState.ring = [];
-      if (mode === "live") { sendCmd("STOP", true); sendCmd(`LOG ${logState.rateHz}`, true); }
+      if (mode === "live") {
+        sendCmd("STOP", true);
+        logSwitchTimer = setTimeout(() => {
+          if (logState.active && mode === "live") sendCmd(`LOG ${logState.rateHz}`, true);
+        }, 60);
+      }
       toast(`Logger started @ ${P.fmtSI(logState.rateHz, "S/s", 3, true)}`);
     } else {
-      if (mode === "live") { sendCmd("STOP", true); sendCmd("FRAMES", true); }
+      if (mode === "live") {
+        sendCmd("STOP", true);
+        logSwitchTimer = setTimeout(() => {
+          if (!logState.active && mode === "live") sendCmd("FRAMES", true);
+        }, 60);
+      }
       toast("Logger stopped");
     }
     if ($("lStart")) {
@@ -937,6 +957,7 @@
     }
 
     if (!frozen) {
+      updateStateChip();
       syncDefaultViewport(f);
       persistFrames.push(f);
       if (persistFrames.length > 12) persistFrames.shift();
@@ -969,6 +990,7 @@
     } else if (pkt.type === "logmeta") {
       logState.meta = pkt.meta;
     } else if (pkt.type === "log") {
+      if (!logState.active) return;
       const m = logState.meta || { vdivMv: P.VDIV_MV[state.vdiv], probeX10: state.probeX10 ? 1 : 0, zeroCode: P.ADC_CENTER + state.offset, rateHz: logState.rateHz };
       const vpc = (m.vdivMv / 25000) * (m.probeX10 ? 10 : 1);
       const maxPts = Math.min(4000, logState.windowSec * 400);
@@ -986,7 +1008,8 @@
         }
       }
       logState.count += pkt.samples.length;
-      logState.vmean = logState.ring.reduce((a, b) => a + b, 0) / Math.max(1, logState.ring.length);
+      logState.vsum += sum;
+      logState.vmean = logState.count ? logState.vsum / logState.count : 0;
       logState.samples = Float32Array.from(logState.ring);
       updateLogSummary();
       if (activeTab === "logger") drawLoggerCanvas();
@@ -1046,6 +1069,13 @@
           stopDemo();
           mode = "live";
           remoteCtrl = true;
+          stats.reset();
+          frameCount = 0;
+          currentFrame = null;
+          heldFrame = null;
+          lastMeas = null;
+          persistFrames = [];
+          renderMeasTables();
           $("connPill").className = "pill live";
           $("connText").textContent = "LIVE USB";
           $("btnConnect").textContent = "Disconnect";
