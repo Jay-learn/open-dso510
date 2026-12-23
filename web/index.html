@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en" data-theme="flint-night">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>open-dso510 · FNIRSI DSO-510 Web Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='3' width='20' height='18' rx='3' fill='%23141312' stroke='%23474440' stroke-width='2'/%3E%3Cpath d='M4 13h3l2-6 3 12 2.5-8 2 2H20' fill='none' stroke='%23f5d90a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="shell">
+  <!-- Top Sticky Header (46px) -->
+  <header class="hdr">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <rect x="2" y="3" width="20" height="18" rx="3" stroke="var(--btn-edge)" fill="var(--plot)"/>
+        <path d="M4 13h3l2-6 3 12 2.5-8 2 2H20" stroke="var(--c1)" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div>
+        <div class="brand-name">open-dso510</div>
+        <div class="brand-model">FNIRSI DSO-510 · 48 MS/s</div>
+      </div>
+    </div>
+
+    <nav class="tabs" aria-label="Workspace">
+      <button class="tab active" data-tab="scope">SCOPE<span class="kbd">Alt+1</span></button>
+      <button class="tab" data-tab="fft">FFT<span class="kbd">Alt+2</span></button>
+      <button class="tab" data-tab="measure">MEASURE<span class="kbd">Alt+3</span></button>
+      <button class="tab" data-tab="gen">GEN<span class="kbd">Alt+4</span></button>
+      <button class="tab" data-tab="logger">LOGGER<span class="kbd">Alt+5</span></button>
+    </nav>
+
+    <div class="hdr-spacer"></div>
+
+    <div class="hdr-actions">
+      <span id="connPill" class="pill demo"><span class="dot"></span><span id="connText">DEMO</span></span>
+      <button id="btnConnect">Connect USB</button>
+      <button id="btnExport">Export</button>
+      <select id="selTheme" title="Theme" aria-label="Theme">
+        <option value="flint-night">Flint Night</option>
+        <option value="leaf-night">Leaf Night</option>
+        <option value="high-contrast">High Contrast</option>
+      </select>
+      <a class="hdr-link" href="https://zeromem0.github.io/apre/" target="_blank" rel="noopener" title="Open APRE-510 web UI (boot with RUN + Power)">APRE-510 ↗</a>
+      <button id="btnHelp" title="Keyboard shortcuts & wiring safety">?</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="wsbody">
+    <div class="left-col">
+      <!-- Central Display Card -->
+      <section class="display">
+        <div class="plot-bar">
+          <span id="stateChip" class="state-chip"><span class="dot"></span><span id="stateLabel">Running · triggered</span></span>
+          <span class="bar-sep"></span>
+          <span id="tbTrigBadge" class="trig-badge">CH1 ↗ 1.50 V</span>
+          <span id="tbTdiv" class="tb-readout">500 µs/div</span>
+          <span id="tbRate" class="mono dim" style="font-size:11px">240 kS/s</span>
+          <div class="bar-spacer"></div>
+          <button id="btnCentre" class="small" title="Center trigger position">Centre</button>
+          <button id="btnCursors" class="small" aria-pressed="false" title="Toggle A/B cursors (C)">Cursors</button>
+          <button id="btnPersist" class="small" aria-pressed="false" title="Phosphor persistence trail">Persist</button>
+          <button id="btnFreeze" class="small" aria-pressed="false" title="Freeze display while acquisition continues">Freeze</button>
+          <button id="btnResetZoom" class="small" title="Reset record zoom (Home)">Reset zoom</button>
+          <button id="btnFullscreen" class="small" title="Toggle fullscreen">⤢</button>
+        </div>
+
+        <div id="plotwrap" class="plotwrap">
+          <span id="unitTL" class="axis-label unit-tl">1 · V</span>
+          <span id="unitTR" class="axis-label unit-tr">CH1 · DC · 1×</span>
+          <canvas id="scopeCanvas"></canvas>
+          <div id="rulers"></div>
+          <div id="markCh1" class="mark mark-ch1" title="Drag CH1 vertical offset (0 V ground)">1</div>
+          <div id="markTlvl" class="mark mark-tlvl" title="Drag trigger level">T</div>
+          <div id="markTpos" class="mark mark-tpos" title="Drag horizontal trigger position">T</div>
+          <div id="markCurA" class="mark mark-cur hidden" title="Drag Cursor A">A</div>
+          <div id="markCurB" class="mark mark-cur hidden" title="Drag Cursor B">B</div>
+          <div id="curChip" class="cur-chip hidden">A→B Δt — · ΔV —</div>
+          <div id="dtChip" class="dt-chip hidden">Δt 0 s</div>
+        </div>
+
+        <!-- Record Overview Navigator -->
+        <div id="nav" class="nav" title="Drag to pan · Scroll to zoom · Double-click to reset">
+          <span class="nav-lbl l">REC</span>
+          <canvas id="navCanvas"></canvas>
+          <span id="navRange" class="nav-lbl r">4.8k</span>
+        </div>
+
+        <!-- Ticker Bar -->
+        <div class="ticker">
+          <div class="ticker-group">
+            <span id="tkView">View 5.00 ms</span>
+            <span id="tkZoom">Zoom 1.0×</span>
+            <span id="tkBatt" class="ok-c">BAT 100%</span>
+          </div>
+          <span id="tkStatus" class="muted">Demo simulator · plug DSO-510 via USB-C and click Connect USB</span>
+          <div class="ticker-group">
+            <span id="tkRate">240 kS/s</span>
+            <span id="tkFrame">Frame 0</span>
+            <span id="tkErr" class="muted">CRC err 0</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Contextual Lower Panel (FFT time trace / Measure stats / Logger summary) -->
+      <section id="lowerPanel" class="lower-panel hidden">
+        <div class="ph">
+          <span id="lowerTitle">TIME TRACE</span>
+          <span id="lowerSub" class="mono dim" style="font-size:10px;text-transform:none"></span>
+        </div>
+        <div id="lowerBody" class="lower-body"></div>
+      </section>
+    </div>
+
+    <!-- Right Inspector Column (326px) -->
+    <aside id="inspector" class="inspector"></aside>
+  </div>
+
+  <!-- Persistent Bottom Acquisition Strip (57px) -->
+  <footer class="strip">
+    <div class="sgroup">
+      <div class="sgroup-lbl">Acquire</div>
+      <div class="sgroup-row">
+        <button id="btnRunStop" class="run-on" title="Run / Stop (Space)">Stop</button>
+        <button id="btnSingle" title="Single capture (S)">Single</button>
+        <button id="btnAutoset" title="Auto-set scale, offset, trigger">Autoset</button>
+        <button id="btnSaveFlash" title="Save CSV to DSO-510 SPI flash drive">Save CSV</button>
+      </div>
+    </div>
+
+    <div class="sgroup">
+      <div class="sgroup-lbl">Timebase</div>
+      <div class="sgroup-row">
+        <button id="btnTdivM" class="step-btn" title="Faster timebase">−</button>
+        <select id="selTdiv" aria-label="Timebase"></select>
+        <button id="btnTdivP" class="step-btn" title="Slower timebase">+</button>
+      </div>
+    </div>
+
+    <div class="sgroup">
+      <div class="sgroup-lbl">CH1 Vertical</div>
+      <div class="sgroup-row">
+        <button id="btnCh1Badge" class="ch1-btn" title="Toggle DC / AC coupling">DC</button>
+        <button id="btnVdivM" class="step-btn" title="More sensitive (smaller V/div)">−</button>
+        <select id="selVdiv" aria-label="Volts per division"></select>
+        <button id="btnVdivP" class="step-btn" title="Less sensitive (larger V/div)">+</button>
+        <button id="btnProbe" title="Toggle probe attenuation (match physical switch!)">1×</button>
+      </div>
+    </div>
+
+    <div class="sgroup">
+      <div class="sgroup-lbl">Trigger (Edge)</div>
+      <div class="sgroup-row">
+        <div class="seg">
+          <button id="btnEdgeRise" class="on" title="Rising edge (E)">↗</button>
+          <button id="btnEdgeFall" title="Falling edge (E)">↘</button>
+        </div>
+        <input id="inpTrigLvl" type="number" min="-400" max="400" step="0.01" aria-label="Trigger level volts" title="Trigger level (V)" />
+        <button id="btnTrig50" title="Set trigger level to 50% of waveform">50%</button>
+        <select id="selTrigMode" aria-label="Trigger mode" title="Trigger mode (A)">
+          <option value="0">Auto</option>
+          <option value="1">Normal</option>
+          <option value="2">Single</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="sgroup">
+      <div class="sgroup-lbl">Generator &amp; Cal</div>
+      <div class="sgroup-row">
+        <button id="btnGenQuick" class="gen-on" title="Toggle built-in signal generator output">GEN ON</button>
+        <button id="btnAutozero" title="Run auto-zero (short probe tip to ground first!)">Auto-Zero</button>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<!-- Export Modal -->
+<div id="modalExport" class="modal-bg hidden">
+  <div class="modal">
+    <div class="mh"><span>Export Capture</span><button id="closeExport" class="small">✕</button></div>
+    <div class="mb">
+      <p class="dim" style="margin:0">Export the currently displayed waveform frame (<span id="expInfo" class="mono"></span>).</p>
+      <div class="grid-2">
+        <button id="expPng">Download PNG Plot</button>
+        <button id="expCsv">Download CSV Data</button>
+        <button id="expFlash">Save CSV to Scope Flash</button>
+        <button id="expLogCsv" disabled>Download Logger CSV</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Help / Safety Modal -->
+<div id="modalHelp" class="modal-bg hidden">
+  <div class="modal">
+    <div class="mh"><span>open-dso510 · Help &amp; Safety</span><button id="closeHelp" class="small">✕</button></div>
+    <div class="mb">
+      <strong>Keyboard Shortcuts</strong>
+      <table class="data">
+        <tbody>
+          <tr><td>Run / Stop</td><td>Space</td></tr>
+          <tr><td>Single trigger</td><td>S</td></tr>
+          <tr><td>Toggle Edge (↗ / ↘)</td><td>E</td></tr>
+          <tr><td>Cycle Trigger Mode</td><td>A</td></tr>
+          <tr><td>Toggle A/B Cursors</td><td>C</td></tr>
+          <tr><td>Switch Tabs</td><td>Alt+1 .. Alt+5</td></tr>
+          <tr><td>Reset Zoom</td><td>Home</td></tr>
+        </tbody>
+      </table>
+      <strong>DSO-510 Safety &amp; Dual-Boot Notes</strong>
+      <ul style="margin:4px 0 0 18px;padding:0;color:var(--dim);line-height:1.45">
+        <li><strong class="err-c">USB Ground Warning:</strong> USB-C GND shares ground with the MCX/BNC probe shield. Never probe mains or externally grounded equipment while plugged into a grounded PC without a USB Full-Speed isolator.</li>
+        <li><strong>Voltage limits:</strong> Physical probe at <code>1×</code>: max <strong>±40 V pk</strong> (80 Vpp). At <code>10×</code>: max <strong>±400 V pk</strong> (800 Vpp). Always match the software <code>1×/10×</code> button.</li>
+        <li><strong>Dual-boot modes:</strong> <code>Power</code> alone = Scope + Web Studio · <code>RUN + Power</code> = APRE-510 (<a href="https://zeromem0.github.io/apre/" target="_blank" rel="noopener" class="cyan-c">browser app ↗</a>) · <code>OK + Power</code> = USB bootloader.</li>
+        <li><strong>Browser note:</strong> Live USB control uses the Web Serial API (Chrome / Edge desktop). Older scope firmwares without <code>STATE?</code> automatically fall back to view/log-only mode.</li>
+      </ul>
+      <div class="muted" style="font-size:11px;border-top:1px solid var(--edge);padding-top:8px">
+        <a href="https://github.com/Jay-learn/open-dso510/blob/main/CREDITS.md" target="_blank" rel="noopener" class="cyan-c">Full Credits &amp; Attribution ↗</a> ·
+        Inspired by <a href="https://github.com/labeth/open-dso" target="_blank" rel="noopener" class="cyan-c">labeth/open-dso</a> &amp;
+        <a href="https://github.com/bve/OpenOSC" target="_blank" rel="noopener" class="cyan-c">bve/OpenOSC</a> ·
+        Built on <a href="https://github.com/jRossel0310/FNIRSIDSO510-Firmware" target="_blank" rel="noopener" class="cyan-c">jRossel0310/FNIRSIDSO510-Firmware</a> (MIT) ·
+        Compatible with <a href="https://github.com/zeromem0/apre-510" target="_blank" rel="noopener" class="cyan-c">zeromem0/apre-510</a>.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="proto.js"></script>
+<script src="dsp.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

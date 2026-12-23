@@ -1,0 +1,14 @@
+*.bin binary
+*.png binary
+*.jpg binary
+*.pdf binary
+**/tests/vectors/* -text
+*.sh text eol=lf
+*.py text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.yml text eol=lf
+*.md text eol=lf

@@ -1,0 +1,19 @@
+# Build outputs & temporary files
+**/build/
+**/.pio/
+**/__pycache__/
+*.pyc
+*.elf
+*.map
+*.o
+*.ppm
+.venv/
+.DS_Store
+Thumbs.db
+
+# Respect upstream licensing: zeromem0/apre-510 has no license file granting
+# redistribution of its source or binaries. Keep it locally only and link users
+# to https://github.com/zeromem0/apre-510 to download it directly.
+apre-510/
+APP_DSO-510_dualboot.bin
+APP_DSO-510_dualboot_openosc.bin
