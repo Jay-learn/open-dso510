@@ -1270,8 +1270,19 @@
     if (!frozen) {
       updateStateChip();
       syncDefaultViewport(f);
-      persistFrames.push(f);
-      if (persistFrames.length > 12) persistFrames.shift();
+      if (persist) {
+        if (persistFrames.length) {
+          const prev = persistFrames[persistFrames.length - 1];
+          const pm = prev.meta, fm = f.meta;
+          if (pm.rateHz !== fm.rateHz || pm.vdivMv !== fm.vdivMv || pm.couplingDc !== fm.couplingDc ||
+              pm.probeX10 !== fm.probeX10 || pm.zeroCode !== fm.zeroCode ||
+              prev.samples.length !== f.samples.length) {
+            persistFrames = [];
+          }
+        }
+        persistFrames.push(f);
+        if (persistFrames.length > 12) persistFrames.shift();
+      }
       lastMeas = D.computeMeasurements(f.samples, f.meta);
       stats.push(lastMeas);
       renderMeasTables();
@@ -1289,6 +1300,11 @@
       remoteCtrl = true;
       $("tkStatus").textContent = `FW ${fwVersion} · remote OK`;
       const s = pkt.state;
+      if (s.tdiv !== state.tdiv || s.vdiv !== state.vdiv || s.offset !== state.offset ||
+          s.couplingDc !== state.couplingDc || s.probeX10 !== state.probeX10 ||
+          s.edge !== state.edge || s.trigPos !== state.trigPos) {
+        persistFrames = [];
+      }
       Object.assign(state, {
         tdiv: s.tdiv, vdiv: s.vdiv, offset: s.offset, trigLevel: s.trigLevel, trigPos: s.trigPos,
         run: s.run, couplingDc: s.couplingDc, probeX10: s.probeX10, trigMode: s.trigMode,
@@ -1573,7 +1589,7 @@
     });
     $("btnPersist").addEventListener("click", () => {
       persist = !persist;
-      if (!persist) persistFrames = [];
+      persistFrames = [];
       $("btnPersist").classList.toggle("on", persist);
       $("btnPersist").setAttribute("aria-pressed", String(persist));
       drawAll();
