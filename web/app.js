@@ -25,6 +25,7 @@
 
   let mode = "demo";     // "demo" | "live"
   let remoteCtrl = true; // cleared if older firmware rejects STATE?
+  let fwVersion = "?";
   let serialLink = null;
   let activeTab = "scope";
   let frozen = false;
@@ -48,7 +49,7 @@
     active: false, rateHz: 100000, windowSec: 5,
     samples: new Float32Array(0), times: new Float64Array(0),
     count: 0, dropped: 0, recording: false, csvLines: [],
-    meta: null, vmin: 0, vmax: 0, vmean: 0, nextIndex: 0
+    meta: null, vmin: Infinity, vmax: -Infinity, vmean: 0, nextIndex: 0, ring: []
   };
 
   /* ---- Helpers ---- */
@@ -69,8 +70,18 @@
     return Math.max(0, Math.min(255, c));
   }
 
-  async function sendCmd(cmd) {
-    if (mode !== "live" || !serialLink || !remoteCtrl) return;
+  function canMutate() {
+    if (mode === "live" && !remoteCtrl) {
+      toast("View/log-only firmware — flash new .bin for remote control", 3000);
+      syncUI();
+      return false;
+    }
+    return true;
+  }
+
+  async function sendCmd(cmd, core = false) {
+    if (mode !== "live" || !serialLink) return;
+    if (!core && !remoteCtrl) return;
     try { await serialLink.send(cmd); } catch (e) { toast("Send failed: " + e.message); }
   }
 
@@ -170,7 +181,7 @@
       `));
       insp.appendChild(makePane("meas", "Measurements", "This capture", `<table class="data" id="iMeasTable"><tbody></tbody></table>`));
       insp.appendChild(makePane("genq", "Signal Generator", state.gen.on ? "ON" : "OFF", `
-        <div class="row"><label for="iGenOn">Output</label><button id="iGenOn" class="small">ON</button></div>
+        <div class="row"><span class="lbl">Output</span><button id="iGenOn" class="small">ON</button></div>
         <div class="row"><label for="iGenWave">Wave</label><select id="iGenWave">${P.WAVE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join("")}</select></div>
         <div class="row"><label for="iGenFreq">Freq (Hz)</label><input id="iGenFreq" type="number" min="1" max="50000" step="1" style="width:94px" /></div>
         <div class="row"><label for="iGenAmp">Amp (Vpp)</label><input id="iGenAmp" type="number" min="0.1" max="3.0" step="0.1" /></div>
@@ -195,7 +206,7 @@
       $("lowerTitle").textContent = "TIME TRACE";
       $("lowerBody").innerHTML = `<canvas id="timeSubCanvas"></canvas>`;
       insp.appendChild(makePane("fftcfg", "FFT Settings", "Radix-2", `
-        <div class="row"><label>Window</label><select id="iFftWin">
+        <div class="row"><label for="iFftWin">Window</label><select id="iFftWin">
           <option value="hann">Hann</option><option value="hamming">Hamming</option>
           <option value="blackman">Blackman</option><option value="rect">Rectangular</option>
         </select></div>
@@ -229,16 +240,16 @@
       lp.classList.remove("tall");
       insp.appendChild(makePane("genfull", "Function Generator", "0–50 kHz · DAC1", `
         <canvas id="genPreview" class="gen-preview"></canvas>
-        <div class="row"><label for="gOn">Output</label><button id="gOn" class="small">ON</button></div>
+        <div class="row"><span class="lbl">Output</span><button id="gOn" class="small">ON</button></div>
         <div class="row"><label for="gWave">Waveform</label><select id="gWave">${P.WAVE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join("")}</select></div>
         <div class="row"><label for="gFreq">Frequency</label><div class="val-group"><input id="gFreq" type="number" min="1" max="50000" step="1" style="width:94px" /><span class="dim mono">Hz</span></div></div>
         <div class="row"><label>Quick Freq</label><div class="seg">
           <button data-gf="100" class="small">100</button><button data-gf="1000" class="small">1k</button>
           <button data-gf="10000" class="small">10k</button><button data-gf="50000" class="small">50k</button>
         </div></div>
-        <div class="row"><label>Amplitude</label><input id="gAmp" type="range" min="1" max="30" /><span id="gAmpV" class="mono" style="width:52px;text-align:right"></span></div>
-        <div class="row"><label>Offset / DC</label><input id="gOff" type="range" min="0" max="31" /><span id="gOffV" class="mono" style="width:52px;text-align:right"></span></div>
-        <div class="row"><label>Duty (Sq)</label><input id="gDuty" type="range" min="1" max="99" /><span id="gDutyV" class="mono" style="width:44px;text-align:right"></span></div>
+        <div class="row"><label for="gAmp">Amplitude</label><input id="gAmp" type="range" min="1" max="30" /><span id="gAmpV" class="mono" style="width:52px;text-align:right"></span></div>
+        <div class="row"><label for="gOff">Offset / DC</label><input id="gOff" type="range" min="0" max="31" /><span id="gOffV" class="mono" style="width:52px;text-align:right"></span></div>
+        <div class="row"><label for="gDuty">Duty (Sq)</label><input id="gDuty" type="range" min="1" max="99" /><span id="gDutyV" class="mono" style="width:44px;text-align:right"></span></div>
         <div class="hw-note">Output appears on the top-edge <strong>DDS</strong> MCX jack (0.0–3.1 V max). Runs concurrently with scope captures.</div>
       `));
       bindGenInspector();
@@ -257,7 +268,7 @@
       `));
       $("lRate").value = String(logState.rateHz);
       $("lWin").value = String(logState.windowSec);
-      $("lRate").addEventListener("change", (e) => { logState.rateHz = +e.target.value; });
+      $("lRate").addEventListener("change", (e) => { logState.rateHz = +e.target.value; updateLogSummary(); });
       $("lWin").addEventListener("change", (e) => { logState.windowSec = +e.target.value; drawAll(); });
       $("lStart").addEventListener("click", toggleLogger);
       $("lRec").addEventListener("click", toggleLogRecord);
@@ -279,7 +290,7 @@
     $("iOffRange").addEventListener("input", (e) => setOffset(+e.target.value));
     $("iOffZero").addEventListener("click", () => setOffset(0));
     $("iAutozero").addEventListener("click", () => {
-      if (mode === "live") { sendCmd("AUTOZERO"); toast("Auto-zero started on scope..."); }
+      if (mode === "live") { if (!canMutate()) return; sendCmd("AUTOZERO"); toast("Auto-zero started on scope..."); }
       else { setOffset(0); toast("Demo: zeroed"); }
     });
     $("iGenOn").addEventListener("click", () => setGen({ on: !state.gen.on }));
@@ -289,7 +300,7 @@
     document.querySelectorAll("[data-hwk]").forEach(btn => {
       btn.addEventListener("click", () => {
         const k = +btn.dataset.hwk;
-        if (mode === "live") sendCmd(`KEY ${k}`);
+        if (mode === "live") { if (!canMutate()) return; sendCmd(`KEY ${k}`); }
         else toast(`Demo: hardware key #${k}`);
       });
     });
@@ -306,6 +317,14 @@
   }
 
   function syncInspectorValues() {
+    const setSub = (pane, text) => {
+      const el = document.querySelector(`[data-pane="${pane}"] .ph .sub`);
+      if (el) el.textContent = text;
+    };
+    setSub("trig", `${P.TRIG_MODES[state.trigMode]} · ${state.edge ? "Falling" : "Rising"}`);
+    setSub("vert", P.fmtVdiv(P.VDIV_MV[state.vdiv], state.probeX10) + "/div");
+    setSub("genq", state.gen.on ? "ON" : "OFF");
+    setSub("cur", showCursors ? "ON" : "OFF");
     if ($("iTrigMode")) {
       $("iTrigMode").value = String(state.trigMode);
       $("iEdgeR").className = state.edge === 0 ? "on" : "";
@@ -343,9 +362,10 @@
   }
 
   /* ---- State Mutators (sync both UI and real hardware) ---- */
-  function setRun(on) { state.run = !!on; sendCmd(`RUN ${state.run ? 1 : 0}`); syncUI(); drawAll(); }
-  function setTdiv(i) { i = Math.max(0, Math.min(P.TDIV_NS.length - 1, i)); state.tdiv = i; persistFrames = []; sendCmd(`TDIV ${i}`); syncUI(); }
+  function setRun(on) { if (!canMutate()) return; state.run = !!on; sendCmd(`RUN ${state.run ? 1 : 0}`); syncUI(); drawAll(); }
+  function setTdiv(i) { if (!canMutate()) return; i = Math.max(0, Math.min(P.TDIV_NS.length - 1, i)); state.tdiv = i; persistFrames = []; sendCmd(`TDIV ${i}`); syncUI(); }
   function setVdiv(i) {
+    if (!canMutate()) return;
     i = Math.max(0, Math.min(P.VDIV_MV.length - 1, i));
     const zero = P.ADC_CENTER + state.offset;
     const rel = (state.trigLevel - zero) * P.VDIV_MV[state.vdiv];
@@ -354,19 +374,21 @@
     sendCmd(`VDIV ${i}`); syncUI();
   }
   function setOffset(v) {
+    if (!canMutate()) return;
     v = Math.max(-100, Math.min(100, Math.round(v)));
     const d = v - state.offset;
     state.offset = v;
     state.trigLevel = Math.max(0, Math.min(255, state.trigLevel + d));
     sendCmd(`OFF ${v}`); syncUI(); drawAll();
   }
-  function setCoupling(dc) { state.couplingDc = !!dc; sendCmd(`CPL ${dc ? 1 : 0}`); syncUI(); }
-  function setProbe(x10) { state.probeX10 = !!x10; sendCmd(`PROBE ${x10 ? 1 : 0}`); syncUI(); drawAll(); }
-  function setTrigMode(m) { state.trigMode = m; sendCmd(`TMODE ${m}`); syncUI(); }
-  function setEdge(e) { state.edge = e ? 1 : 0; sendCmd(`EDGE ${state.edge}`); syncUI(); }
-  function setTrigLevel(c) { c = Math.max(0, Math.min(255, Math.round(c))); state.trigLevel = c; sendCmd(`TLVL ${c}`); syncUI(); drawAll(); }
-  function setTrigPos(p) { p = Math.max(0, Math.min(299, Math.round(p))); state.trigPos = p; sendCmd(`TPOS ${p}`); syncUI(); drawAll(); }
+  function setCoupling(dc) { if (!canMutate()) return; state.couplingDc = !!dc; sendCmd(`CPL ${dc ? 1 : 0}`); syncUI(); }
+  function setProbe(x10) { if (!canMutate()) return; state.probeX10 = !!x10; sendCmd(`PROBE ${x10 ? 1 : 0}`); syncUI(); drawAll(); }
+  function setTrigMode(m) { if (!canMutate()) return; state.trigMode = m; sendCmd(`TMODE ${m}`); syncUI(); }
+  function setEdge(e) { if (!canMutate()) return; state.edge = e ? 1 : 0; sendCmd(`EDGE ${state.edge}`); syncUI(); }
+  function setTrigLevel(c) { if (!canMutate()) return; c = Math.max(0, Math.min(255, Math.round(c))); state.trigLevel = c; sendCmd(`TLVL ${c}`); syncUI(); drawAll(); }
+  function setTrigPos(p) { if (!canMutate()) return; p = Math.max(0, Math.min(299, Math.round(p))); state.trigPos = p; sendCmd(`TPOS ${p}`); syncUI(); drawAll(); }
   function setGen(patch) {
+    if (!canMutate()) return;
     Object.assign(state.gen, patch);
     if (patch.on !== undefined) sendCmd(`GON ${state.gen.on ? 1 : 0}`);
     if (patch.wave !== undefined) sendCmd(`GWAVE ${state.gen.wave}`);
@@ -386,16 +408,18 @@
       logState.count = 0; logState.dropped = 0; logState.nextIndex = 0;
       logState.vmin = Infinity; logState.vmax = -Infinity; logState.vmean = 0;
       logState.ring = [];
-      if (mode === "live") sendCmd(`LOG ${logState.rateHz}`);
+      if (mode === "live") { sendCmd("STOP", true); sendCmd(`LOG ${logState.rateHz}`, true); }
       toast(`Logger started @ ${P.fmtSI(logState.rateHz, "S/s", 3, true)}`);
     } else {
-      if (mode === "live") { sendCmd("STOP"); sendCmd("FRAMES"); }
+      if (mode === "live") { sendCmd("STOP", true); sendCmd("FRAMES", true); }
       toast("Logger stopped");
     }
     if ($("lStart")) {
       $("lStart").textContent = logState.active ? "Stop Logger" : "Start Logger";
       $("lStart").className = logState.active ? "danger" : "run-on";
     }
+    updateLogSummary();
+    drawAll();
   }
 
   function toggleLogRecord() {
@@ -460,8 +484,9 @@
     const tb = $("statTable").querySelector("tbody");
     tb.innerHTML = MEAS_KEYS.map(([lbl, k, u]) => {
       const s = stats.get(k);
-      if (!s) return `<tr><td>${lbl}</td><td>---</td><td>—</td><td>—</td><td>—</td><td>—</td><td>0</td></tr>`;
-      return `<tr><td>${lbl}</td><td class="c1">${fmtMeasVal(s.now, u)}</td><td>${fmtMeasVal(s.mean, u)}</td>` +
+      const nowTxt = lastMeas ? fmtMeasVal(lastMeas[k], u) : "---";
+      if (!s) return `<tr><td>${lbl}</td><td>${nowTxt}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>0</td></tr>`;
+      return `<tr><td>${lbl}</td><td class="c1">${nowTxt}</td><td>${fmtMeasVal(s.mean, u)}</td>` +
              `<td>${fmtMeasVal(s.min, u)}</td><td>${fmtMeasVal(s.max, u)}</td><td>${fmtMeasVal(s.sd, u)}</td><td>${s.n}</td></tr>`;
     }).join("");
   }
@@ -788,12 +813,19 @@
     const peaks = D.findPeaks(res.dbv, f.meta.rateHz, res.N, 8);
     ctx.font = `10px ${cssVar("--mono")}`;
     ctx.textAlign = "center";
+    const placedLabels = [];
     for (const pk of peaks) {
-      const x = (pk.k / (res.bins - 1)) * w;
+      const x = Math.max(18, Math.min(w - 18, (pk.k / (res.bins - 1)) * w));
       const y = dbToY(pk.db);
       ctx.fillStyle = cssVar("--trigger");
       ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x - 4, y - 10); ctx.lineTo(x + 4, y - 10); ctx.closePath(); ctx.fill();
-      ctx.fillText(pk.label, x, Math.max(11, y - 13));
+      let ly = Math.max(11, y - 13);
+      for (let tries = 0; tries < 6; tries++) {
+        if (!placedLabels.some((b) => Math.abs(b.x - x) < 28 && Math.abs(b.y - ly) < 12)) break;
+        ly = ly - 12 < 11 ? Math.min(h - 4, ly + 22) : ly - 12;
+      }
+      placedLabels.push({ x, y: ly });
+      ctx.fillText(pk.label, x, ly);
     }
 
     if ($("iFftBins")) {
@@ -917,8 +949,13 @@
 
   function handlePacket(pkt) {
     if (pkt.type === "info") {
-      $("tkStatus").textContent = `FW ${pkt.fields.fw || "?"} · mode=${pkt.fields.mode || "?"}`;
+      fwVersion = pkt.fields.fw || "?";
+      $("tkStatus").textContent = remoteCtrl
+        ? `FW ${fwVersion} · mode=${pkt.fields.mode || "?"}`
+        : `FW ${fwVersion} · view/log-only (flash new .bin for remote control)`;
     } else if (pkt.type === "state") {
+      remoteCtrl = true;
+      $("tkStatus").textContent = `FW ${fwVersion} · remote OK`;
       const s = pkt.state;
       Object.assign(state, {
         tdiv: s.tdiv, vdiv: s.vdiv, offset: s.offset, trigLevel: s.trigLevel, trigPos: s.trigPos,
@@ -960,7 +997,8 @@
     } else if (pkt.type === "err") {
       if (pkt.text === "unknown command" && remoteCtrl) {
         remoteCtrl = false;
-        toast("Older firmware detected: view/log-only mode (rebuild firmware for remote control)", 4000);
+        $("tkStatus").textContent = `FW ${fwVersion} · view/log-only (flash new .bin for remote control)`;
+        toast("Older firmware detected: view/log-only mode (flash new .bin for remote control)", 4500);
       } else {
         toast(`Scope: ${pkt.text}`);
       }
@@ -1112,14 +1150,14 @@
     $("btnRunStop").addEventListener("click", () => setRun(!state.run));
     $("btnSingle").addEventListener("click", () => { setTrigMode(2); setRun(true); });
     $("btnAutoset").addEventListener("click", () => {
-      if (mode === "live") { sendCmd("AUTOSET"); toast("Autoset running..."); }
+      if (mode === "live") { if (!canMutate()) return; sendCmd("AUTOSET"); toast("Autoset running..."); }
       else {
         setTdiv(12); setVdiv(5); setOffset(-75); setTrigLevel(128); setTrigPos(150);
         toast("Demo: Autoset complete");
       }
     });
     $("btnSaveFlash").addEventListener("click", () => {
-      if (mode === "live") { sendCmd("SAVE"); toast("Saving CAPxxxx.CSV to scope flash..."); }
+      if (mode === "live") { if (!canMutate()) return; sendCmd("SAVE"); toast("Saving CAPxxxx.CSV to scope flash..."); }
       else if (currentFrame) { D.downloadBlob(D.buildFrameCsv(heldFrame || currentFrame), `dso510_demo_${Date.now()}.csv`, "text/csv"); toast("Demo CSV downloaded"); }
     });
     $("btnTdivM").addEventListener("click", () => setTdiv(state.tdiv - 1));
@@ -1143,7 +1181,7 @@
     $("selTrigMode").addEventListener("change", (e) => setTrigMode(+e.target.value));
     $("btnGenQuick").addEventListener("click", () => setGen({ on: !state.gen.on }));
     $("btnAutozero").addEventListener("click", () => {
-      if (mode === "live") { sendCmd("AUTOZERO"); toast("Auto-zero started (short probe tip to GND)..."); }
+      if (mode === "live") { if (!canMutate()) return; sendCmd("AUTOZERO"); toast("Auto-zero started (short probe tip to GND)..."); }
       else { setOffset(0); toast("Demo: auto-zero complete"); }
     });
 
@@ -1194,7 +1232,7 @@
       if (f) D.downloadBlob(D.buildFrameCsv(f), `dso510_capture_${Date.now()}.csv`, "text/csv");
     });
     $("expFlash").addEventListener("click", () => {
-      if (mode === "live") { sendCmd("SAVE"); toast("Saved to scope SPI flash"); }
+      if (mode === "live") { if (!canMutate()) return; sendCmd("SAVE"); toast("Saved to scope SPI flash"); }
       else toast("Connect DSO-510 over USB to save to scope flash");
     });
     $("expLogCsv").addEventListener("click", () => {
