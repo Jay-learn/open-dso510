@@ -198,7 +198,8 @@
             freqHz: dv.getUint32(16, true)
           },
           measSel: [p[20], p[21], p[22]],
-          autoOff: p[23]
+          autoOff: p[23],
+          persist: (gf >> 6) & 3
         }
       };
     }

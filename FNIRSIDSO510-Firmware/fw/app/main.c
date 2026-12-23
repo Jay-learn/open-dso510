@@ -496,6 +496,7 @@ static void hook_get_state(sp_state_t *o) {
     o->meas_sel[1] = st.meas_sel[1];
     o->meas_sel[2] = st.meas_sel[2];
     o->auto_off = st.auto_off;
+    o->persist = st.persist;
 }
 
 static int hook_ctrl(sp_cmd_t cmd, uint32_t arg) {
@@ -614,6 +615,11 @@ static int hook_ctrl(sp_cmd_t cmd, uint32_t arg) {
         remote_chg |= control_handle(&st, ev);
         return 0;
     }
+    case SP_CMD_PERSIST:
+        if (arg >= PERSIST_NUM) return -1;
+        st.persist = (uint8_t)arg;
+        remote_chg |= CHG_PERSIST | (st.menu_open ? CHG_MENU : 0);
+        return 0;
     default:
         return -1;
     }

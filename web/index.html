@@ -63,7 +63,13 @@
           <div class="bar-spacer"></div>
           <button id="btnCentre" class="small" title="Center trigger position">Centre</button>
           <button id="btnCursors" class="small" aria-pressed="false" title="Toggle A/B cursors (C)">Cursors</button>
-          <button id="btnPersist" class="small" aria-pressed="false" title="Phosphor persistence trail">Persist</button>
+          <select id="selPersist" aria-label="Persistence" title="Waveform persistence (Off / 500 ms / 1 s / Inf — synced with scope)" style="height:22px;font-size:11px;padding:0 5px">
+            <option value="0">Persist: Off</option>
+            <option value="1">Persist: 500 ms</option>
+            <option value="2">Persist: 1 s</option>
+            <option value="3">Persist: Inf</option>
+          </select>
+          <button id="btnPersistClr" class="small hidden" title="Clear persistence trails">Clr</button>
           <button id="btnFreeze" class="small" aria-pressed="false" title="Freeze display while acquisition continues">Freeze</button>
           <button id="btnResetZoom" class="small" title="Reset record zoom (Home)">Reset zoom</button>
           <button id="btnFullscreen" class="small" title="Toggle fullscreen">⤢</button>

@@ -32,6 +32,7 @@ typedef struct {
     uint32_t gen_freq_hz;
     uint8_t  meas_sel[3];
     uint8_t  auto_off;
+    uint8_t  persist;         /* PERSIST_* packed into bits 6..7 of byte 11 (keeps 24 B length) */
 } sp_state_t;
 
 /* CRC-16/CCITT-FALSE of p[0..n), continuing from crc (start with 0xFFFF). */
@@ -56,7 +57,7 @@ typedef enum {
     SP_CMD_TLVL, SP_CMD_TPOS,
     SP_CMD_GON, SP_CMD_GWAVE, SP_CMD_GFREQ, SP_CMD_GAMP,
     SP_CMD_GOFF, SP_CMD_GDC, SP_CMD_GDUTY,
-    SP_CMD_AUTOSET, SP_CMD_AUTOZERO, SP_CMD_SAVE, SP_CMD_KEY,
+    SP_CMD_AUTOSET, SP_CMD_AUTOZERO, SP_CMD_SAVE, SP_CMD_KEY, SP_CMD_PERSIST,
     SP_CMD_BAD
 } sp_cmd_t;
 

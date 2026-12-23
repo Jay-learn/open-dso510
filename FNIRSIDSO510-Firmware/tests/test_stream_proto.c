@@ -172,12 +172,12 @@ void test_stream_proto(void) {
     /* remote-control commands & SP_STATE packing */
     const char *rc = "STATE?\nRUN 0\nTDIV 5\nVDIV 6\nOFF -40\nCPL 1\nPROBE 1\nTMODE 2\nEDGE 1\n"
                      "TLVL 140\nTPOS 120\nGON 1\nGWAVE 1\nGFREQ 12345\nGAMP 25\nGOFF 15\nGDC 18\n"
-                     "GDUTY 35\nAUTOSET\nAUTOZERO\nSAVE\nKEY 4\nOFF -abc\n";
+                     "GDUTY 35\nAUTOSET\nAUTOZERO\nSAVE\nKEY 4\nPERSIST 3\nOFF -abc\n";
     memset(&l, 0, sizeof l);
     sp_cmd_t rcmd[30]; uint32_t rarg[30]; int nr = 0;
     for (const char *p = rc; *p; p++)
         if (sp_line_feed(&l, (uint8_t)*p) && nr < 30) { rcmd[nr] = sp_parse(l.buf, &rarg[nr]); nr++; }
-    CHECK_EQ(nr, 23);
+    CHECK_EQ(nr, 24);
     CHECK_EQ(rcmd[0], SP_CMD_STATE);
     CHECK_EQ(rcmd[1], SP_CMD_RUN); CHECK_EQ(rarg[1], 0);
     CHECK_EQ(rcmd[2], SP_CMD_TDIV); CHECK_EQ(rarg[2], 5);
@@ -200,7 +200,8 @@ void test_stream_proto(void) {
     CHECK_EQ(rcmd[19], SP_CMD_AUTOZERO);
     CHECK_EQ(rcmd[20], SP_CMD_SAVE);
     CHECK_EQ(rcmd[21], SP_CMD_KEY); CHECK_EQ(rarg[21], 4);
-    CHECK_EQ(rcmd[22], SP_CMD_BAD);
+    CHECK_EQ(rcmd[22], SP_CMD_PERSIST); CHECK_EQ(rarg[22], 3);
+    CHECK_EQ(rcmd[23], SP_CMD_BAD);
 
     sp_state_t ss;
     memset(&ss, 0, sizeof ss);
@@ -209,7 +210,7 @@ void test_stream_proto(void) {
     ss.uncal = 0; ss.zeroed = 1; ss.ctl = 2; ss.batt_pct = 90;
     ss.gen_on = 1; ss.gen_wave = 3; ss.gen_fine = 1; ss.gen_duty_pct = 35;
     ss.gen_amp_dv = 25; ss.gen_offset_dv = 15; ss.gen_dc_dv = 18; ss.gen_freq_hz = 12345;
-    ss.meas_sel[0] = 0; ss.meas_sel[1] = 2; ss.meas_sel[2] = 8; ss.auto_off = 2;
+    ss.meas_sel[0] = 0; ss.meas_sel[1] = 2; ss.meas_sel[2] = 8; ss.auto_off = 2; ss.persist = 3;
     uint8_t sb[SP_STATE_LEN];
     CHECK_EQ(sp_state_pack(sb, &ss), SP_STATE_LEN);
     CHECK_EQ(sb[0], 5);
@@ -217,7 +218,7 @@ void test_stream_proto(void) {
     CHECK_EQ((int16_t)(sb[2] | (sb[3] << 8)), -40);
     CHECK_EQ(sb[8], (uint8_t)(1 | 2 | 4 | 8 | 32 | (2 << 6)));
     CHECK_EQ(sb[10], 90);
-    CHECK_EQ(sb[11], (uint8_t)(1 | 2 | (3 << 2)));
+    CHECK_EQ(sb[11], (uint8_t)(1 | 2 | (3 << 2) | (3 << 6)));
     CHECK_EQ((uint32_t)(sb[16] | (sb[17] << 8) | (sb[18] << 16) | (sb[19] << 24)), 12345u);
     CHECK_EQ(sb[22], 8);
     CHECK_EQ(sb[23], 2);

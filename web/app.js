@@ -20,6 +20,7 @@
     uncal: false,
     zeroed: true,
     battPct: 100,
+    persist: 0,          // 0=Off, 1=500ms, 2=1s, 3=Inf
     gen: { on: true, wave: 1, fine: false, dutyPct: 50, ampDv: 20, offsetDv: 15, dcDv: 15, freqHz: 1000 },
   };
 
@@ -30,7 +31,6 @@
   let activeTab = "scope";
   let frozen = false;
   let showCursors = false;
-  let persist = false;
   let curA = 0.25, curB = 0.75;   // fractional 0..1 across current viewport
   let viewStart = 0, viewFrac = 0.25; // default to 1x 10-div screen (1/4 of 4-screen capture)
   let userZoomed = false;
@@ -39,7 +39,10 @@
   let lastMeas = null;
   let frameCount = 0;
   let demoTimer = null;
-  let persistFrames = [];
+  const persistCanvas = document.createElement("canvas");
+  let persistKey = "";
+  let persistLastMs = 0;
+  let persistDirty = false;
   let fftWindow = "hann";
   let stats = new D.StatsTracker();
   let lastFft = null;
@@ -162,6 +165,11 @@
     if (document.activeElement !== $("inpTrigLvl")) $("inpTrigLvl").value = tv.toFixed(2);
     $("btnGenQuick").textContent = state.gen.on ? "GEN ON" : "GEN OFF";
     $("btnGenQuick").className = state.gen.on ? "gen-on" : "";
+    if ($("selPersist")) {
+      $("selPersist").value = String(state.persist);
+      $("selPersist").classList.toggle("on", state.persist > 0);
+    }
+    if ($("btnPersistClr")) $("btnPersistClr").classList.toggle("hidden", state.persist === 0);
 
     const trigStr = `CH1 ${state.edge ? "↘" : "↗"} ${P.fmtSI(tv, "V", 3)}`;
     $("tbTrigBadge").textContent = trigStr;
@@ -422,16 +430,33 @@
     }
   }
 
+  function clearPersist() {
+    const pctx = persistCanvas.getContext("2d");
+    pctx.setTransform(1, 0, 0, 1, 0, 0);
+    pctx.clearRect(0, 0, persistCanvas.width, persistCanvas.height);
+    persistLastMs = 0;
+    persistDirty = false;
+  }
+
+  function setPersist(m) {
+    m = Math.max(0, Math.min(3, Math.round(m)));
+    if (m !== state.persist) clearPersist();
+    state.persist = m;
+    sendCmd(`PERSIST ${m}`);
+    syncUI();
+    drawAll();
+  }
+
   /* ---- State Mutators (sync both UI and real hardware) ---- */
   function setRun(on) { if (!canMutate()) return; state.run = !!on; sendCmd(`RUN ${state.run ? 1 : 0}`); syncUI(); drawAll(); }
-  function setTdiv(i) { if (!canMutate()) return; i = Math.max(0, Math.min(P.TDIV_NS.length - 1, i)); state.tdiv = i; persistFrames = []; sendCmd(`TDIV ${i}`); syncUI(); }
+  function setTdiv(i) { if (!canMutate()) return; i = Math.max(0, Math.min(P.TDIV_NS.length - 1, i)); state.tdiv = i; clearPersist(); sendCmd(`TDIV ${i}`); syncUI(); }
   function setVdiv(i) {
     if (!canMutate()) return;
     i = Math.max(0, Math.min(P.VDIV_MV.length - 1, i));
     const zero = P.ADC_CENTER + state.offset;
     const rel = (state.trigLevel - zero) * P.VDIV_MV[state.vdiv];
     state.trigLevel = Math.max(0, Math.min(255, Math.round(zero + rel / P.VDIV_MV[i])));
-    state.vdiv = i; persistFrames = [];
+    state.vdiv = i; clearPersist();
     sendCmd(`VDIV ${i}`); syncUI();
   }
   function setOffset(v) {
@@ -788,16 +813,43 @@
     }
     ctx.restore();
 
-    // Persistence trail
-    if (persist && persistFrames.length > 1) {
-      ctx.save();
-      ctx.strokeStyle = cssVar("--c1");
-      ctx.lineWidth = 1.2;
-      for (let p = 0; p < persistFrames.length - 1; p++) {
-        ctx.globalAlpha = 0.08 + 0.14 * (p / persistFrames.length);
-        plotSamples(ctx, persistFrames[p].samples, s0, span, w, h);
+    // Real timed / infinite persistence cloud (offscreen buffer: Off / 500ms / 1s / Inf)
+    if (state.persist > 0) {
+      const pw = Math.max(1, Math.round(w)), ph = Math.max(1, Math.round(h));
+      const key = `${pw}x${ph}|${f.meta.rateHz}|${f.meta.vdivMv}|${f.meta.couplingDc}|${f.meta.probeX10}|${f.meta.zeroCode}|${state.trigPos}|${Math.round(viewFrac * 1000)}`;
+      if (persistCanvas.width !== pw || persistCanvas.height !== ph || key !== persistKey) {
+        persistCanvas.width = pw;
+        persistCanvas.height = ph;
+        persistKey = key;
+        persistLastMs = 0;
+        persistDirty = false;
       }
-      ctx.restore();
+      const pctx = persistCanvas.getContext("2d");
+      if (persistDirty) {
+        const now = performance.now();
+        if (state.persist === 1 || state.persist === 2) {
+          const tau = state.persist === 1 ? 500 : 1000;
+          const dt = persistLastMs ? Math.max(0, now - persistLastMs) : 0;
+          const fade = Math.min(0.65, dt / (tau * 0.45));
+          if (fade > 0.005) {
+            pctx.save();
+            pctx.globalCompositeOperation = "destination-out";
+            pctx.fillStyle = `rgba(0,0,0,${fade.toFixed(3)})`;
+            pctx.fillRect(0, 0, pw, ph);
+            pctx.restore();
+          }
+        }
+        persistLastMs = now;
+        pctx.save();
+        pctx.strokeStyle = cssVar("--c1");
+        pctx.globalAlpha = state.persist === 3 ? 0.42 : 0.55;
+        pctx.lineWidth = 1.4;
+        pctx.lineJoin = "round";
+        plotSamples(pctx, f.samples, s0, span, pw, ph);
+        pctx.restore();
+        persistDirty = false;
+      }
+      ctx.drawImage(persistCanvas, 0, 0, w, h);
     }
 
     // Main CH1 waveform with phosphor glow
@@ -1270,19 +1322,7 @@
     if (!frozen) {
       updateStateChip();
       syncDefaultViewport(f);
-      if (persist) {
-        if (persistFrames.length) {
-          const prev = persistFrames[persistFrames.length - 1];
-          const pm = prev.meta, fm = f.meta;
-          if (pm.rateHz !== fm.rateHz || pm.vdivMv !== fm.vdivMv || pm.couplingDc !== fm.couplingDc ||
-              pm.probeX10 !== fm.probeX10 || pm.zeroCode !== fm.zeroCode ||
-              prev.samples.length !== f.samples.length) {
-            persistFrames = [];
-          }
-        }
-        persistFrames.push(f);
-        if (persistFrames.length > 12) persistFrames.shift();
-      }
+      if (state.persist > 0) persistDirty = true;
       lastMeas = D.computeMeasurements(f.samples, f.meta);
       stats.push(lastMeas);
       renderMeasTables();
@@ -1302,13 +1342,15 @@
       const s = pkt.state;
       if (s.tdiv !== state.tdiv || s.vdiv !== state.vdiv || s.offset !== state.offset ||
           s.couplingDc !== state.couplingDc || s.probeX10 !== state.probeX10 ||
-          s.edge !== state.edge || s.trigPos !== state.trigPos) {
-        persistFrames = [];
+          s.edge !== state.edge || s.trigPos !== state.trigPos ||
+          (s.persist !== undefined && s.persist !== state.persist)) {
+        clearPersist();
       }
       Object.assign(state, {
         tdiv: s.tdiv, vdiv: s.vdiv, offset: s.offset, trigLevel: s.trigLevel, trigPos: s.trigPos,
         run: s.run, couplingDc: s.couplingDc, probeX10: s.probeX10, trigMode: s.trigMode,
         edge: s.edge, uncal: s.uncal, zeroed: s.zeroed, battPct: s.battPct,
+        persist: s.persist !== undefined ? s.persist : state.persist,
         gen: s.gen
       });
       syncUI();
@@ -1403,7 +1445,7 @@
           currentFrame = null;
           heldFrame = null;
           lastMeas = null;
-          persistFrames = [];
+          clearPersist();
           renderMeasTables();
           $("connPill").className = "pill live";
           $("connText").textContent = "LIVE USB";
@@ -1587,13 +1629,8 @@
       if (activeTab === "measure") renderInspector();
       drawAll();
     });
-    $("btnPersist").addEventListener("click", () => {
-      persist = !persist;
-      persistFrames = [];
-      $("btnPersist").classList.toggle("on", persist);
-      $("btnPersist").setAttribute("aria-pressed", String(persist));
-      drawAll();
-    });
+    $("selPersist").addEventListener("change", (e) => setPersist(+e.target.value));
+    $("btnPersistClr").addEventListener("click", () => { clearPersist(); drawAll(); });
     $("btnFreeze").addEventListener("click", () => {
       frozen = !frozen;
       heldFrame = frozen ? currentFrame : null;

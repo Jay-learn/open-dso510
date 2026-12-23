@@ -68,7 +68,8 @@ uint32_t sp_state_pack(uint8_t *out, const sp_state_t *s) {
     *p++ = s->batt_pct;
     *p++ = (uint8_t)((s->gen_on ? 1u : 0u) |
                      (s->gen_fine ? 2u : 0u) |
-                     ((s->gen_wave & 0x0Fu) << 2));
+                     ((s->gen_wave & 0x0Fu) << 2) |
+                     ((s->persist & 3u) << 6));
     *p++ = s->gen_duty_pct;
     *p++ = s->gen_amp_dv;
     *p++ = s->gen_offset_dv;
@@ -187,8 +188,9 @@ sp_cmd_t sp_parse(const char *s, uint32_t *arg) {
         {"GAMP",  SP_CMD_GAMP},
         {"GOFF",  SP_CMD_GOFF},
         {"GDC",   SP_CMD_GDC},
-        {"GDUTY", SP_CMD_GDUTY},
-        {"KEY",   SP_CMD_KEY},
+        {"GDUTY",   SP_CMD_GDUTY},
+        {"KEY",     SP_CMD_KEY},
+        {"PERSIST", SP_CMD_PERSIST},
     };
     for (unsigned i = 0; i < sizeof(ucmds) / sizeof(ucmds[0]); i++) {
         if (starts_kw(s, ucmds[i].kw, &rest)) return parse_u32(rest, arg) ? ucmds[i].cmd : SP_CMD_BAD;

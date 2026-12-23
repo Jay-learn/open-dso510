@@ -27,7 +27,7 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   outline: 2px solid var(--focus); outline-offset: 1px;
 }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
-button.on, button.active {
+button.on, button.active, select.on {
   background: var(--on-bg); border-color: var(--on-edge); color: var(--on-fg);
 }
 button.danger {
