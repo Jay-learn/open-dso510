@@ -46,6 +46,7 @@
 
   // Logger state
   let logSwitchTimer = null;
+  let lastLogDraw = 0;
   const logState = {
     active: false, rateHz: 100000, windowSec: 5,
     samples: new Float32Array(0), times: new Float64Array(0),
@@ -679,15 +680,22 @@
       const s1 = Math.max(s0 + 1, Math.min(n - 1, Math.floor((viewer.start + viewer.frac) * n) - 1));
       const t0 = viewer.times[s0], t1 = viewer.times[s1];
       const visDur = t1 - t0;
+      const stepS = Math.max(1e-9, Math.abs(visDur) / 5);
+      const dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(stepS))));
+      const useOffsetFmt = Math.abs(t0) < Math.abs(visDur) * 5 && Math.abs(t1) < Math.abs(visDur) * 5;
       for (let i = 0; i <= 5; i++) {
+        const t = t0 + (i / 5) * visDur;
         const lbl = document.createElement("span");
         lbl.className = "axis-label ruler-x";
         lbl.style.left = (60 + (i / 5) * w) + "px";
-        lbl.textContent = P.fmtSI(t0 + (i / 5) * visDur, "s", 3, true);
+        lbl.textContent = useOffsetFmt ? P.fmtSI(t, "s", 3, true) : `${t.toFixed(dec)} s`;
         r.appendChild(lbl);
       }
       $("tkView").textContent = `View ${P.fmtSI(visDur, "s", 3, true)}`;
       $("tkZoom").textContent = `Zoom ${(1 / Math.max(0.0005, viewer.frac)).toFixed(1)}×`;
+    } else if (activeTab === "viewer") {
+      $("tkView").textContent = "View —";
+      $("tkZoom").textContent = "Zoom 1.0×";
     }
   }
 
@@ -1293,17 +1301,19 @@
         if (v > logState.vmax) logState.vmax = v;
         sum += v;
         if (logState.recording) logState.csvLines.push(`${((pkt.firstIndex + i) / m.rateHz).toFixed(7)},${v.toFixed(4)},${pkt.samples[i]}`);
-        if (i % step === 0) {
-          logState.ring.push(v);
-          if (logState.ring.length > maxPts) logState.ring.shift();
-        }
+        if (i % step === 0) logState.ring.push(v);
       }
+      if (logState.ring.length > maxPts) logState.ring.splice(0, logState.ring.length - maxPts);
       logState.count += pkt.samples.length;
       logState.vsum += sum;
       logState.vmean = logState.count ? logState.vsum / logState.count : 0;
-      logState.samples = Float32Array.from(logState.ring);
-      updateLogSummary();
-      if (activeTab === "logger") drawLoggerCanvas();
+      logState.samples = logState.ring;
+      const nowMs = performance.now();
+      if (nowMs - lastLogDraw >= 66) {
+        lastLogDraw = nowMs;
+        updateLogSummary();
+        if (activeTab === "logger") drawLoggerCanvas();
+      }
     } else if (pkt.type === "drop") {
       logState.dropped += pkt.count;
       if (logState.recording) logState.csvLines.push(`# gap=${pkt.count} samples at ${pkt.firstIndex}`);

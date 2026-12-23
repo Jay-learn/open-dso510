@@ -262,7 +262,7 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border-radius
 .lower-panel.tall table.data th, .lower-panel.tall table.data td { padding: 2px 6px; }
 .row .lbl { font-size: 12px; color: var(--dim); white-space: nowrap; }
 .plotwrap.drop-active { outline: 2px dashed var(--accent); outline-offset: -4px; }
-.viewer-meta { font-family: var(--mono); font-size: 11px; color: var(--dim); line-height: 1.5; word-break: break-all; }
+.viewer-meta { font-family: var(--mono); font-size: 11px; color: var(--dim); line-height: 1.5; overflow-wrap: break-word; }
 .viewer-summary { padding: 12px 14px; display: flex; gap: 22px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px; }
 .lower-panel.hidden { display: none; }
 .lower-panel .ph {
