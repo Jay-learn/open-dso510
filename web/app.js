@@ -53,6 +53,13 @@
     meta: null, vmin: Infinity, vmax: -Infinity, vsum: 0, vmean: 0, nextIndex: 0, ring: []
   };
 
+  // CSV Viewer state
+  const viewer = {
+    name: "", size: 0, kind: "", meta: {}, gaps: [],
+    times: null, volts: null, vmin: 0, vmax: 0, vmean: 0,
+    rateHz: 0, duration: 0, start: 0, frac: 1, lastMeas: null
+  };
+
   /* ---- Helpers ---- */
   let toastTimer = null;
   function toast(msg, ms = 2200) {
@@ -272,7 +279,7 @@
         <div class="row"><label for="lRate">Sample Rate</label><select id="lRate">${P.LOG_RATES.map(r => `<option value="${r}">${P.fmtSI(r, "S/s", 3, true)}</option>`).join("")}</select></div>
         <div class="row"><label for="lWin">Window</label><select id="lWin"><option value="1">1 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div>
         <div class="row"><button id="lStart" style="flex:1" class="run-on">${logState.active ? "Stop Logger" : "Start Logger"}</button></div>
-        <div class="row"><label>Record CSV</label><button id="lRec" class="small ${logState.recording ? "danger" : ""}">${logState.recording ? "Stop & Save" : "Start Recording"}</button></div>
+        <div class="row"><span class="lbl">Record CSV</span><div class="val-group"><button id="lRec" class="small ${logState.recording ? "danger" : ""}">${logState.recording ? "Stop & Save" : "Start Recording"}</button><button id="lOpenViewer" class="small" ${logState.csvLines.length > 3 ? "" : "disabled"}>Open Last</button></div></div>
         <div class="hw-note">Streams continuously from the DSO-510 over USB CDC (requires live USB connection; demo mode simulates data).</div>
       `));
       $("lRate").value = String(logState.rateHz);
@@ -281,7 +288,38 @@
       $("lWin").addEventListener("change", (e) => { logState.windowSec = +e.target.value; drawAll(); });
       $("lStart").addEventListener("click", toggleLogger);
       $("lRec").addEventListener("click", toggleLogRecord);
+      $("lOpenViewer").addEventListener("click", () => { loadLastLoggerCsv(); switchTab("viewer"); });
       updateLogSummary();
+    } else if (activeTab === "viewer") {
+      lp.classList.remove("hidden");
+      lp.classList.remove("tall");
+      $("lowerTitle").textContent = "CSV RECORDING SUMMARY";
+      $("lowerSub").textContent = viewer.name ? `${viewer.name} · ${viewer.kind}` : "no file loaded";
+      $("lowerBody").innerHTML = `<div class="viewer-summary" id="viewerSummary"></div>`;
+      insp.appendChild(makePane("vfile", "CSV File", viewer.name ? viewer.kind : "Offline", `
+        <div class="row"><button id="vOpen" style="flex:1" class="on">Open CSV File</button><button id="vClear" class="small" ${viewer.volts ? "" : "disabled"}>Clear</button></div>
+        <div class="row"><button id="vLoadLog" style="flex:1" ${logState.csvLines.length > 3 ? "" : "disabled"}>Load Last Logger CSV</button></div>
+        <div id="vMeta" class="viewer-meta">Drop a DSO-510 <code>CAPxxxx.CSV</code>, captured CSV, or Logger CSV anywhere on the plot. Everything stays locally inside your browser.</div>
+      `));
+      insp.appendChild(makePane("vzoom", "Zoom & View", viewer.volts ? `${(1 / Math.max(0.0005, viewer.frac)).toFixed(1)}×` : "1.0×", `
+        <div class="row"><div class="seg" style="flex:1"><button id="vZoomIn" style="flex:1">Zoom +</button><button id="vZoomOut" style="flex:1">Zoom −</button><button id="vFit" style="flex:1">Fit All</button></div></div>
+        <div class="row"><button id="vPanL" class="small" style="flex:1">◀ Pan</button><button id="vPanR" class="small" style="flex:1">Pan ▶</button></div>
+        <div class="hw-note">Drag the <strong>REC</strong> bar to pan, scroll wheel to zoom, and click <strong>Cursors</strong> above for A→B timing and voltage deltas.</div>
+      `));
+      insp.appendChild(makePane("vmeas", "Window Measurements", "Visible range", `<table class="data" id="vMeasTable"><tbody></tbody></table>`));
+      $("vOpen").addEventListener("click", () => $("csvFileInput").click());
+      $("vClear").addEventListener("click", () => {
+        viewer.name = ""; viewer.size = 0; viewer.kind = ""; viewer.meta = {}; viewer.gaps = [];
+        viewer.times = null; viewer.volts = null; viewer.start = 0; viewer.frac = 1; viewer.lastMeas = null;
+        renderInspector(); drawAll();
+      });
+      $("vLoadLog").addEventListener("click", () => loadLastLoggerCsv());
+      $("vZoomIn").addEventListener("click", () => zoomViewer(0.5));
+      $("vZoomOut").addEventListener("click", () => zoomViewer(2.0));
+      $("vFit").addEventListener("click", () => { viewer.start = 0; viewer.frac = 1; drawAll(); });
+      $("vPanL").addEventListener("click", () => panViewer(-0.25));
+      $("vPanR").addEventListener("click", () => panViewer(0.25));
+      updateViewerMeta();
     }
     syncInspectorValues();
     renderMeasTables();
@@ -456,7 +494,8 @@
     } else {
       logState.recording = false;
       D.downloadBlob(logState.csvLines.join("\n") + "\n", `dso510_log_${Date.now()}.csv`, "text/csv");
-      toast("Logger CSV downloaded");
+      if ($("lOpenViewer")) $("lOpenViewer").disabled = logState.csvLines.length <= 3;
+      toast("Logger CSV saved — click Open Last to view it", 3200);
     }
     if ($("lRec")) {
       $("lRec").textContent = logState.recording ? "Stop & Save" : "Start Recording";
@@ -544,16 +583,17 @@
     const tx = 60 + Math.max(0, Math.min(1, txFrac)) * w;
     $("markTpos").style.left = tx + "px";
 
-    const hideScopeMarks = activeTab === "fft" || activeTab === "logger";
+    const hideScopeMarks = activeTab === "fft" || activeTab === "logger" || activeTab === "viewer";
+    const hideCursors = activeTab === "fft" || activeTab === "logger";
     $("nav").classList.toggle("hidden", activeTab === "logger");
     $("markCh1").classList.toggle("hidden", hideScopeMarks);
     $("markTlvl").classList.toggle("hidden", hideScopeMarks);
     $("markTpos").classList.toggle("hidden", hideScopeMarks || !txVis);
 
-    $("markCurA").classList.toggle("hidden", !showCursors || hideScopeMarks);
-    $("markCurB").classList.toggle("hidden", !showCursors || hideScopeMarks);
-    $("curChip").classList.toggle("hidden", !showCursors || hideScopeMarks);
-    if (showCursors && !hideScopeMarks) {
+    $("markCurA").classList.toggle("hidden", !showCursors || hideCursors);
+    $("markCurB").classList.toggle("hidden", !showCursors || hideCursors);
+    $("curChip").classList.toggle("hidden", !showCursors || hideCursors);
+    if (showCursors && !hideCursors) {
       $("markCurA").style.left = (60 + curA * w) + "px";
       $("markCurB").style.left = (60 + curB * w) + "px";
     }
@@ -625,6 +665,29 @@
         lbl.textContent = P.fmtSI(mx - (i / 4) * (mx - mn), "V", 2, true);
         r.appendChild(lbl);
       }
+    } else if (activeTab === "viewer" && viewer.volts) {
+      const { mn, mx } = viewerBounds();
+      for (let i = 0; i <= 4; i++) {
+        const lbl = document.createElement("span");
+        lbl.className = "axis-label ruler-y";
+        lbl.style.top = (20 + (i / 4) * h) + "px";
+        lbl.textContent = P.fmtSI(mx - (i / 4) * (mx - mn), "V", 2, true);
+        r.appendChild(lbl);
+      }
+      const n = viewer.volts.length;
+      const s0 = Math.floor(viewer.start * n);
+      const s1 = Math.max(s0 + 1, Math.min(n - 1, Math.floor((viewer.start + viewer.frac) * n) - 1));
+      const t0 = viewer.times[s0], t1 = viewer.times[s1];
+      const visDur = t1 - t0;
+      for (let i = 0; i <= 5; i++) {
+        const lbl = document.createElement("span");
+        lbl.className = "axis-label ruler-x";
+        lbl.style.left = (60 + (i / 5) * w) + "px";
+        lbl.textContent = P.fmtSI(t0 + (i / 5) * visDur, "s", 3, true);
+        r.appendChild(lbl);
+      }
+      $("tkView").textContent = `View ${P.fmtSI(visDur, "s", 3, true)}`;
+      $("tkZoom").textContent = `Zoom ${(1 / Math.max(0.0005, viewer.frac)).toFixed(1)}×`;
     }
   }
 
@@ -908,12 +971,239 @@
     ctx.stroke();
   }
 
+  /* ---- CSV Viewer helpers ---- */
+  function viewerBounds() {
+    if (!viewer.volts) return { mn: -1, mx: 4 };
+    const span = Math.max(0.1, viewer.vmax - viewer.vmin);
+    return { mn: viewer.vmin - span * 0.1, mx: viewer.vmax + span * 0.1 };
+  }
+
+  function loadCsvText(text, name, size = text.length) {
+    try {
+      const p = D.parseCsvWaveform(text, name);
+      Object.assign(viewer, p, { size, start: 0, frac: 1, lastMeas: null });
+      toast(`Loaded ${p.volts.length.toLocaleString()} samples from ${name}`);
+      if (activeTab !== "viewer") switchTab("viewer");
+      else { renderInspector(); drawAll(); }
+    } catch (err) {
+      toast("CSV error: " + (err.message || err), 3500);
+    }
+  }
+
+  function loadLastLoggerCsv() {
+    if (logState.csvLines.length <= 3) { toast("No recorded Logger CSV yet"); return; }
+    loadCsvText(logState.csvLines.join("\n"), "logger_recording.csv");
+  }
+
+  function handleCsvFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => loadCsvText(String(reader.result || ""), file.name, file.size);
+    reader.onerror = () => toast("Failed to read CSV file", 3000);
+    reader.readAsText(file);
+  }
+
+  function zoomViewer(factor) {
+    if (!viewer.volts) return;
+    const old = viewer.frac;
+    viewer.frac = Math.max(0.0005, Math.min(1, viewer.frac * factor));
+    viewer.start = Math.max(0, Math.min(1 - viewer.frac, viewer.start + (old - viewer.frac) / 2));
+    drawAll();
+  }
+
+  function panViewer(deltaFrac) {
+    if (!viewer.volts) return;
+    viewer.start = Math.max(0, Math.min(1 - viewer.frac, viewer.start + viewer.frac * deltaFrac));
+    drawAll();
+  }
+
+  function updateViewerMeta() {
+    const mEl = $("vMeta"), sEl = $("viewerSummary");
+    if (mEl) {
+      if (!viewer.volts) {
+        mEl.innerHTML = "Drop a DSO-510 <code>CAPxxxx.CSV</code>, downloaded capture CSV, or Logger CSV anywhere on the plot. Everything stays locally inside your browser.";
+      } else {
+        const kb = viewer.size >= 1048576 ? `${(viewer.size / 1048576).toFixed(2)} MB` : `${(viewer.size / 1024).toFixed(1)} KB`;
+        const extra = [
+          viewer.meta.coupling ? `Coupling: ${viewer.meta.coupling}` : "",
+          viewer.meta.probe ? `Probe: ${viewer.meta.probe}×` : "",
+          viewer.meta.trigger ? `Trigger: ${viewer.meta.trigger}` : ""
+        ].filter(Boolean).join(" · ");
+        mEl.innerHTML = `<strong>${viewer.name}</strong> (${kb})<br>${viewer.kind} · ${viewer.volts.length.toLocaleString()} pts${extra ? "<br>" + extra : ""}`;
+      }
+    }
+    if (sEl) {
+      if (!viewer.volts) {
+        sEl.innerHTML = `<span class="muted">No CSV loaded yet — click <strong>Open CSV File</strong> or drag a <code>.csv</code> file onto the chart above.</span>`;
+      } else {
+        const n = viewer.volts.length;
+        const s0 = Math.floor(viewer.start * n);
+        const s1 = Math.max(s0 + 1, Math.min(n - 1, Math.floor((viewer.start + viewer.frac) * n) - 1));
+        sEl.innerHTML = `
+          <div><span class="muted">RATE</span><div class="cyan-c">${P.fmtSI(viewer.rateHz, "S/s", 3, true)}</div></div>
+          <div><span class="muted">SAMPLES</span><div>${n.toLocaleString()}</div></div>
+          <div><span class="muted">DURATION</span><div>${P.fmtSI(viewer.duration, "s", 3, true)}</div></div>
+          <div><span class="muted">MIN</span><div>${P.fmtSI(viewer.vmin, "V", 3)}</div></div>
+          <div><span class="muted">MAX</span><div>${P.fmtSI(viewer.vmax, "V", 3)}</div></div>
+          <div><span class="muted">MEAN</span><div class="c1">${P.fmtSI(viewer.vmean, "V", 3)}</div></div>
+          <div><span class="muted">GAPS</span><div class="${viewer.gaps.length ? "err-c" : "ok-c"}">${viewer.gaps.length}</div></div>
+          <div><span class="muted">SHOWN</span><div>${(s1 - s0 + 1).toLocaleString()} pts</div></div>
+        `;
+      }
+    }
+    const zSub = document.querySelector(`[data-pane="vzoom"] .ph .sub`);
+    if (zSub) zSub.textContent = viewer.volts ? `${(1 / Math.max(0.0005, viewer.frac)).toFixed(1)}×` : "1.0×";
+  }
+
+  function plotVoltsEnvelope(ctx, volts, s0, span, w, h, mn, mx) {
+    const denom = mx - mn || 1;
+    const toY = (v) => ((mx - v) / denom) * h;
+    ctx.beginPath();
+    if (span <= w * 2) {
+      for (let i = 0; i < span; i++) {
+        const x = (i / Math.max(1, span - 1)) * w;
+        const y = toY(volts[s0 + i]);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+    } else {
+      const cols = Math.max(1, Math.floor(w));
+      for (let px = 0; px < cols; px++) {
+        const a = s0 + Math.floor((px / cols) * span);
+        const b = Math.min(volts.length, s0 + Math.max(a - s0 + 1, Math.floor(((px + 1) / cols) * span)));
+        let lo = Infinity, hi = -Infinity;
+        for (let i = a; i < b; i++) {
+          const v = volts[i];
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+        const x = px + 0.5;
+        ctx.moveTo(x, toY(hi));
+        ctx.lineTo(x, toY(lo));
+      }
+    }
+    ctx.stroke();
+  }
+
+  function drawViewerNav() {
+    const { ctx, w, h } = resizeCanvas($("navCanvas"));
+    ctx.fillStyle = cssVar("--input");
+    ctx.fillRect(0, 0, w, h);
+    if (!viewer.volts) { $("navRange").textContent = "CSV"; return; }
+    const { mn, mx } = viewerBounds();
+    ctx.strokeStyle = cssVar("--c1");
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 1;
+    plotVoltsEnvelope(ctx, viewer.volts, 0, viewer.volts.length, w, h, mn, mx);
+    ctx.globalAlpha = 1;
+    const x0 = viewer.start * w;
+    const vw = Math.max(6, viewer.frac * w);
+    ctx.fillStyle = "rgba(0,0,0,0.48)";
+    ctx.fillRect(0, 0, x0, h);
+    ctx.fillRect(x0 + vw, 0, w - (x0 + vw), h);
+    ctx.strokeStyle = cssVar("--accent");
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x0 + 0.5, 1, vw - 1, h - 2);
+    $("navRange").textContent = viewer.volts.length >= 1000 ? `${(viewer.volts.length / 1000).toFixed(1)}k` : String(viewer.volts.length);
+  }
+
+  function drawViewerCanvas() {
+    const { ctx, w, h } = resizeCanvas($("scopeCanvas"));
+    drawGrid(ctx, w, h, 10, 8);
+    if (!viewer.volts) {
+      ctx.fillStyle = cssVar("--dim");
+      ctx.font = `14px system-ui, -apple-system, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillText("Drop a DSO-510 .csv file here — or click Open CSV File", w / 2, h / 2 - 6);
+      ctx.fillStyle = cssVar("--muted");
+      ctx.font = `12px ${cssVar("--mono")}`;
+      ctx.fillText("Supports CAPxxxx.CSV, downloaded captures, and Logger logs (100% offline)", w / 2, h / 2 + 16);
+      $("unitTL").textContent = "V";
+      $("unitTR").textContent = "CSV VIEWER";
+      drawViewerNav();
+      updateViewerMeta();
+      return;
+    }
+    const n = viewer.volts.length;
+    const s0 = Math.floor(viewer.start * n);
+    const s1 = Math.max(s0 + 2, Math.min(n, Math.floor((viewer.start + viewer.frac) * n)));
+    const span = s1 - s0;
+    const { mn, mx } = viewerBounds();
+
+    // 0 V reference line if inside bounds
+    if (mn <= 0 && mx >= 0) {
+      const y0 = ((mx - 0) / (mx - mn)) * h;
+      ctx.save();
+      ctx.strokeStyle = cssVar("--dim");
+      ctx.setLineDash([3, 4]);
+      ctx.globalAlpha = 0.5;
+      ctx.beginPath(); ctx.moveTo(0, y0); ctx.lineTo(w, y0); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Gap markers for Logger CSVs
+    if (viewer.gaps.length) {
+      ctx.save();
+      ctx.strokeStyle = cssVar("--stop");
+      ctx.fillStyle = cssVar("--stop");
+      ctx.setLineDash([4, 3]);
+      ctx.font = `10px ${cssVar("--mono")}`;
+      ctx.textAlign = "center";
+      for (const g of viewer.gaps) {
+        if (g.at < s0 || g.at >= s1) continue;
+        const gx = ((g.at - s0) / Math.max(1, span)) * w;
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+        ctx.fillText(`GAP ${g.count}`, Math.max(24, Math.min(w - 24, gx)), 12);
+      }
+      ctx.restore();
+    }
+
+    // Main waveform (envelope when zoomed out, crisp polyline when zoomed in)
+    ctx.save();
+    ctx.strokeStyle = cssVar("--c1");
+    ctx.lineWidth = span > w * 2 ? 1.2 : 1.7;
+    ctx.lineJoin = "round";
+    plotVoltsEnvelope(ctx, viewer.volts, s0, span, w, h, mn, mx);
+    ctx.restore();
+
+    // Cursors A / B
+    if (showCursors) {
+      const xa = curA * w, xb = curB * w;
+      ctx.save();
+      ctx.strokeStyle = cssVar("--cursor-badge");
+      ctx.setLineDash([5, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(xa, 0); ctx.lineTo(xa, h); ctx.moveTo(xb, 0); ctx.lineTo(xb, h); ctx.stroke();
+      ctx.restore();
+      const ia = Math.min(n - 1, Math.max(0, Math.round(s0 + curA * (span - 1))));
+      const ib = Math.min(n - 1, Math.max(0, Math.round(s0 + curB * (span - 1))));
+      const dt = Math.abs(viewer.times[ib] - viewer.times[ia]);
+      const dv = viewer.volts[ib] - viewer.volts[ia];
+      $("curChip").textContent = `A→B Δt ${P.fmtSI(dt, "s", 3)} (${dt > 0 ? P.fmtSI(1 / dt, "Hz", 3) : "—"}) · ΔV ${P.fmtSI(dv, "V", 3)}`;
+    }
+
+    // Live measurements over the visible range
+    viewer.lastMeas = D.computeVoltMeasurements(viewer.volts, viewer.rateHz, s0, s1);
+    if ($("vMeasTable")) {
+      const tb = $("vMeasTable").querySelector("tbody");
+      const vkeys = MEAS_KEYS.filter(([, k]) => k !== "vampl");
+      tb.innerHTML = vkeys.map(([lbl, k, u]) =>
+        `<tr><td>${lbl}</td><td class="${k === "vpp" || k === "freq" ? "c1" : ""}">${viewer.lastMeas ? fmtMeasVal(viewer.lastMeas[k], u) : "---"}</td></tr>`
+      ).join("");
+    }
+    $("unitTL").textContent = `${P.fmtSI(mx, "V", 2)}`;
+    $("unitTR").textContent = `${viewer.name} · ${P.fmtSI(viewer.rateHz, "S/s", 3, true)}`;
+    drawViewerNav();
+    updateViewerMeta();
+  }
+
   function drawAll() {
     if (activeTab === "fft") drawFftCanvas();
     else if (activeTab === "logger") {
       $("unitTL").textContent = "V";
       $("unitTR").textContent = logState.active ? "STREAMING" : "IDLE";
       drawLoggerCanvas();
+    } else if (activeTab === "viewer") {
+      drawViewerCanvas();
     } else {
       $("unitTL").textContent = "1 · V";
       $("unitTR").textContent = `CH1 · ${state.couplingDc ? "DC" : "AC"} · ${state.probeX10 ? "10×" : "1×"}`;
@@ -1143,6 +1433,7 @@
     const nav = $("nav");
     nav.addEventListener("wheel", (e) => {
       e.preventDefault();
+      if (activeTab === "viewer") { zoomViewer(e.deltaY > 0 ? 1.25 : 0.8); return; }
       userZoomed = true;
       const factor = e.deltaY > 0 ? 1.25 : 0.8;
       const old = viewFrac;
@@ -1151,13 +1442,45 @@
       drawAll();
     }, { passive: false });
     bindDrag(nav, (e) => {
-      userZoomed = true;
       const r = $("navCanvas").getBoundingClientRect();
       const fx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      if (activeTab === "viewer") {
+        if (!viewer.volts) return;
+        viewer.start = Math.max(0, Math.min(1 - viewer.frac, fx - viewer.frac / 2));
+        drawAll(); return;
+      }
+      userZoomed = true;
       viewStart = Math.max(0, Math.min(1 - viewFrac, fx - viewFrac / 2));
       drawAll();
     });
-    nav.addEventListener("dblclick", () => { userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll(); });
+    nav.addEventListener("dblclick", () => {
+      if (activeTab === "viewer") { viewer.start = 0; viewer.frac = 1; drawAll(); return; }
+      userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll();
+    });
+
+    // Plot wheel-zoom & CSV drag-and-drop on VIEWER tab
+    const pw = $("plotwrap");
+    pw.addEventListener("wheel", (e) => {
+      if (activeTab !== "viewer" || !viewer.volts) return;
+      e.preventDefault();
+      zoomViewer(e.deltaY > 0 ? 1.25 : 0.8);
+    }, { passive: false });
+    pw.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      pw.classList.add("drop-active");
+    });
+    pw.addEventListener("dragleave", () => pw.classList.remove("drop-active"));
+    pw.addEventListener("drop", (e) => {
+      e.preventDefault();
+      pw.classList.remove("drop-active");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleCsvFile(file);
+    });
+    $("csvFileInput").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (file) handleCsvFile(file);
+      e.target.value = "";
+    });
   }
 
   /* ---- Global Controls & Keyboard Shortcuts ---- */
@@ -1188,7 +1511,7 @@
       }
     });
     $("btnSaveFlash").addEventListener("click", () => {
-      if (mode === "live") { if (!canMutate()) return; sendCmd("SAVE"); toast("Saving CAPxxxx.CSV to scope flash..."); }
+      if (mode === "live") { if (!canMutate()) return; sendCmd("SAVE"); toast("Saving CAPxxxx.CSV to scope flash (USB will briefly reconnect)...", 4000); }
       else if (currentFrame) { D.downloadBlob(D.buildFrameCsv(heldFrame || currentFrame), `dso510_demo_${Date.now()}.csv`, "text/csv"); toast("Demo CSV downloaded"); }
     });
     $("btnTdivM").addEventListener("click", () => setTdiv(state.tdiv - 1));
@@ -1239,7 +1562,10 @@
       $("btnFreeze").setAttribute("aria-pressed", String(frozen));
       syncUI(); drawAll();
     });
-    $("btnResetZoom").addEventListener("click", () => { userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll(); });
+    $("btnResetZoom").addEventListener("click", () => {
+      if (activeTab === "viewer") { viewer.start = 0; viewer.frac = 1; drawAll(); return; }
+      userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll();
+    });
     $("btnFullscreen").addEventListener("click", () => {
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
       else document.exitFullscreen?.();
@@ -1263,7 +1589,7 @@
       if (f) D.downloadBlob(D.buildFrameCsv(f), `dso510_capture_${Date.now()}.csv`, "text/csv");
     });
     $("expFlash").addEventListener("click", () => {
-      if (mode === "live") { if (!canMutate()) return; sendCmd("SAVE"); toast("Saved to scope SPI flash"); }
+      if (mode === "live") { if (!canMutate()) return; sendCmd("SAVE"); toast("Saving CAPxxxx.CSV to scope flash (USB will briefly reconnect)...", 4000); }
       else toast("Connect DSO-510 over USB to save to scope flash");
     });
     $("expLogCsv").addEventListener("click", () => {
@@ -1279,7 +1605,7 @@
     window.addEventListener("keydown", (e) => {
       if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
       if (e.altKey) {
-        const map = { "1": "scope", "2": "fft", "3": "measure", "4": "gen", "5": "logger" };
+        const map = { "1": "scope", "2": "fft", "3": "measure", "4": "gen", "5": "logger", "6": "viewer" };
         if (map[e.key]) { e.preventDefault(); switchTab(map[e.key]); }
         return;
       }
@@ -1288,7 +1614,10 @@
       else if (e.key === "e" || e.key === "E") setEdge(state.edge ^ 1);
       else if (e.key === "a" || e.key === "A") setTrigMode((state.trigMode + 1) % 3);
       else if (e.key === "c" || e.key === "C") $("btnCursors").click();
-      else if (e.key === "Home") { userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll(); }
+      else if (e.key === "Home") {
+        if (activeTab === "viewer") { viewer.start = 0; viewer.frac = 1; drawAll(); return; }
+        userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll();
+      }
     });
 
     window.addEventListener("resize", () => drawAll());

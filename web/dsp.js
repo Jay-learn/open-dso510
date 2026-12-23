@@ -198,6 +198,105 @@
     return lines.join("\n") + "\n";
   }
 
+  function parseCsvWaveform(text, name = "capture.csv") {
+    const meta = {};
+    const gaps = [];
+    const timesArr = [];
+    const voltsArr = [];
+    let vmin = Infinity, vmax = -Infinity, vsum = 0;
+    const lines = text.split(/\r?\n/);
+    for (let li = 0; li < lines.length; li++) {
+      const ln = lines[li].trim();
+      if (!ln) continue;
+      if (ln[0] === "#") {
+        const g = ln.match(/^#\s*gap=(\d+)\s+samples\s+at\s+(\d+)/i);
+        if (g) { gaps.push({ count: +g[1], at: +g[2] }); continue; }
+        const eq = ln.indexOf("=");
+        if (eq > 0) meta[ln.slice(1, eq).trim()] = ln.slice(eq + 1).trim();
+        continue;
+      }
+      const c0 = ln.charCodeAt(0);
+      // Skip header line like "time_s,volts,adc_code"
+      if (!((c0 >= 48 && c0 <= 57) || c0 === 45 || c0 === 43 || c0 === 46)) continue;
+      const parts = ln.split(",");
+      if (parts.length < 2) continue;
+      const t = Number(parts[0]);
+      const v = Number(parts[1]);
+      if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
+      timesArr.push(t);
+      voltsArr.push(v);
+      if (v < vmin) vmin = v;
+      if (v > vmax) vmax = v;
+      vsum += v;
+    }
+    const n = voltsArr.length;
+    if (!n) throw new Error("No waveform rows found in CSV file.");
+    const times = Float64Array.from(timesArr);
+    const volts = Float32Array.from(voltsArr);
+    let rateHz = Number(meta.sample_rate_hz) || 0;
+    if ((!Number.isFinite(rateHz) || rateHz <= 0) && n >= 2) {
+      const dt = times[n - 1] - times[0];
+      if (dt > 0) rateHz = (n - 1) / dt;
+    }
+    const duration = n >= 2 ? (times[n - 1] - times[0]) : 0;
+    const kind = meta.volts_per_div ? "Scope Capture" : "Logger Log";
+    return {
+      name, kind, meta, gaps, times, volts,
+      vmin, vmax, vmean: vsum / n, rateHz, duration
+    };
+  }
+
+  function computeVoltMeasurements(volts, rateHz, s0 = 0, s1 = volts.length) {
+    const start = Math.max(0, Math.floor(s0));
+    const end = Math.min(volts.length, Math.max(start + 1, Math.floor(s1)));
+    const n = end - start;
+    if (!n || !rateHz) return null;
+    let mn = Infinity, mx = -Infinity, sum = 0, sq = 0;
+    for (let i = start; i < end; i++) {
+      const v = volts[i];
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+      sum += v;
+      sq += v * v;
+    }
+    const mid = (mn + mx) / 2;
+    const spanV = mx - mn;
+    const hyst = Math.max(0.02, spanV * 0.08);
+    const rises = [];
+    let high = volts[start] > mid;
+    for (let i = start + 1; i < end; i++) {
+      const v = volts[i];
+      if (!high && v > mid + hyst) { high = true; rises.push(i); }
+      else if (high && v < mid - hyst) { high = false; }
+    }
+    let freq = NaN, period = NaN, dutyP = NaN, dutyN = NaN, widP = NaN, widN = NaN;
+    let wSum = sum, wSq = sq, wN = n;
+    if (rises.length >= 2) {
+      const cStart = rises[0], cEnd = rises[rises.length - 1];
+      const span = cEnd - cStart;
+      const cycles = rises.length - 1;
+      period = (span / cycles) / rateHz;
+      freq = 1 / period;
+      let hi = 0;
+      wSum = 0; wSq = 0; wN = span;
+      for (let i = cStart; i < cEnd; i++) {
+        const v = volts[i];
+        if (v >= mid) hi++;
+        wSum += v; wSq += v * v;
+      }
+      dutyP = (hi / span) * 100;
+      dutyN = 100 - dutyP;
+      widP = period * (dutyP / 100);
+      widN = period * (dutyN / 100);
+    }
+    return {
+      freq, period, dutyP, dutyN, widP, widN,
+      vmax: mx, vmin: mn, vpp: spanV,
+      vrms: Math.sqrt(Math.max(0, wSq / wN)),
+      vavg: wSum / wN
+    };
+  }
+
   function downloadBlob(content, filename, mime = "text/plain") {
     const blob = new Blob([content], { type: mime });
     const a = document.createElement("a");
@@ -207,5 +306,5 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   }
 
-  global.DSODsp = { computeMeasurements, StatsTracker, fftReal, findPeaks, buildFrameCsv, downloadBlob };
+  global.DSODsp = { computeMeasurements, computeVoltMeasurements, StatsTracker, fftReal, findPeaks, buildFrameCsv, parseCsvWaveform, downloadBlob };
 })(window);

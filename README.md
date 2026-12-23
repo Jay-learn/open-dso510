@@ -48,7 +48,7 @@ Want the exact file-by-file breakdown? Read **[CREDITS.md](CREDITS.md)**.
 - **Control the scope from your browser (`web/`)**
   - No install or build step needed — opens directly in **Chrome or Edge** (desktop).
   - Change time scale, voltage scale, `AC/DC`, `1×/10×`, trigger, `Run/Stop`, `Single`, `Autoset`, `Auto-Zero`, `Save CSV`, and the built-in signal generator live over USB.
-  - Includes **5 tabs**: `SCOPE`, `FFT` (frequency spectrum), `MEASURE` (12 live readings + averages + draggable cursors), `GEN` (9 waveforms with preview), and `LOGGER` (continuous recording up to `500 kS/s`).
+  - Includes **6 tabs**: `SCOPE`, `FFT` (frequency spectrum), `MEASURE` (12 live readings + averages + draggable cursors), `GEN` (9 waveforms with preview), `LOGGER` (continuous recording up to `500 kS/s`), and `VIEWER` (open and inspect saved `.csv` captures or Logger recordings offline with zoom, pan, cursors, and gap markers).
   - Comes with **3 color themes**: `Flint Night`, `Leaf Night`, and `High Contrast`.
   - Still works with the original Python viewer (`scope_live.py` / `dsoproto.py`).
   - *For safety, the PC cannot turn the scope's power off.*
