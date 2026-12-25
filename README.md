@@ -73,8 +73,8 @@ Click either screenshot to open the live browser app: **[jay-learn.github.io/ope
   - Still works with the original Python viewer (`scope_live.py` / `dsoproto.py`).
   - *For safety, the PC cannot turn the scope's power off.*
 - **Small reliability fixes**
-  - If your scope shipped with 1 or 2 glitched numbers in its factory calibration memory (mine had one bad number, `0xA322`), the firmware now **keeps all the good factory numbers** and fills in a sensible value for just the broken spot — without ever changing the factory memory on the chip.
-  - Stops showing the `"No factory cal"` popup at startup once you've run **Auto-Zero** and saved it.
+  - If your scope shipped with 1 or 2 glitched numbers in its factory calibration memory (mine had one bad number, `0xA322`), the firmware now **keeps all the good factory numbers** and fills in a sensible value for just the broken spot in RAM — without ever changing the factory memory on the chip (`0x08006000`). Healthy units (all 30 pairs valid) skip this completely with zero effect on accuracy; 3+ bad or blank (`0xFFFF`) entries fall back safely like upstream.
+  - Stops showing the `"No factory cal"` popup at startup once you've run **Auto-Zero** and saved it. **How to do it once:** unplug USB, set the probe switch to **`1×`**, clip/touch the probe tip to its black ground clip, **long-press `AUTO`** until it says **`ZERO done`**, then **long-press `Power`** to save all 30 calibrated ranges to **`DSO510.CFG`** (you only need to repeat this if `DSO510.CFG` is ever deleted).
 - **Easy dual-boot packer (`bundle_dualboot.py`)**
   - `APRE-510`'s own script only works with the official FNIRSI firmware. Adding `--vector-hook` makes it work cleanly with this open-source scope firmware too, while keeping the safety check (`ok`) working inside `APRE-510`.
 
