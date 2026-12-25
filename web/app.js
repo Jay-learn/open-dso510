@@ -25,7 +25,7 @@
   let lastContTrigMode = 0; // last non-Single trigger mode (0=Auto, 1=Normal)
   let saveToDsoToo = false;
   try { saveToDsoToo = localStorage.getItem("dso510_save_dso") === "1"; } catch {}
-  try { helperOn = localStorage.getItem("dso510_helper") === "1"; } catch {}
+  try { localStorage.removeItem("dso510_helper"); } catch {}
 
   /* ---- Application state ---- */
   const state = {
@@ -218,7 +218,6 @@
       $("btnHelper").classList.toggle("on", helperOn);
       $("btnHelper").setAttribute("aria-pressed", String(helperOn));
     }
-    try { localStorage.setItem("dso510_helper", helperOn ? "1" : "0"); } catch {}
     if (!helperOn) hideHelperPop(true);
   }
 
