@@ -241,7 +241,7 @@
       conn_demo: "DÉMO", conn_live: "USB ACTIF", btn_connect: "Connecter USB", btn_disconnect: "Déconnecter",
       btn_helper: "Aide", btn_export: "Exporter",
       st_frozen: "Figé", st_stopped: "Arrêté", st_trig: "Actif · déclenché", st_norm: "Armé · normal", st_single: "Armé · unique", st_auto: "Actif · auto",
-      btn_centre: "Centrer", btn_cursors: "Curseurs", btn_freeze: "Figer", btn_reset_zoom: "Reset zoom", btn_clr: "Eff.",
+      btn_centre: "Centrer", btn_cursors: "Curseurs", btn_freeze: "Figer", btn_reset_zoom: "Réinit. zoom", btn_clr: "Eff.",
       pers_0: "Persistance: Off", pers_1: "Persistance: 500 ms", pers_2: "Persistance: 1 s", pers_3: "Persistance: Inf",
       tk_demo: "Simulateur démo · branchez le DSO-510 en USB-C puis cliquez Connecter USB",
       grp_acquire: "Acquisition", grp_timebase: "Base temps", grp_vertical: "CH1 Vertical", grp_trigger: "Déclenchement", grp_gen_cal: "Géné. & Cal.",

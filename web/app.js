@@ -9,7 +9,10 @@
   const $ = (id) => document.getElementById(id);
   const waveName = (i) => t(`wave_${i}`);
   const trigName = (m) => t(`tmode_${m}`);
-  const hq = (key) => `<button type="button" class="hq" data-help="${key}" aria-label="Help: ${key}">?</button>`;
+  const hq = (key, titleKey = key) => {
+    const lbl = t(titleKey) || key;
+    return `<button type="button" class="hq" data-help="${key}" data-help-title="${lbl.replace(/"/g, "&quot;")}" aria-label="${t("btn_helper")}: ${lbl.replace(/"/g, "&quot;")}">?</button>`;
+  };
   let helperOn = false;
   let helperPinned = false;
   let modeClickTimer = null;
@@ -193,7 +196,10 @@
     if (helperPinned && !force) return;
     helperPinned = false;
     const pop = $("helperPop");
-    if (pop) pop.classList.add("hidden");
+    if (pop) {
+      pop.classList.add("hidden");
+      if (force) pop.dataset.key = "";
+    }
   }
 
   function setHelper(on) {
@@ -282,10 +288,10 @@
         <div class="row"><label for="iPosRange">${t("lbl_pos")}</label><input id="iPosRange" type="range" min="0" max="299" /><span id="iPosVal" class="mono" style="width:54px;text-align:right"></span></div>
       `));
       insp.appendChild(makePane("vert", t("pane_vert"), P.fmtVdiv(P.VDIV_MV[state.vdiv], state.probeX10) + "/div", `
-        <div class="row"><span class="lbl">${t("lbl_coupling")}${hq("ctl_cpl")}</span><div class="seg"><button id="iCplDc">DC</button><button id="iCplAc">AC</button></div></div>
-        <div class="row"><span class="lbl">${t("lbl_probe")}${hq("ctl_probe")}</span><div class="seg"><button id="iPrb1">1×</button><button id="iPrb10">10×</button></div></div>
+        <div class="row"><span class="lbl">${t("lbl_coupling")}${hq("ctl_cpl", "lbl_coupling")}</span><div class="seg"><button id="iCplDc">DC</button><button id="iCplAc">AC</button></div></div>
+        <div class="row"><span class="lbl">${t("lbl_probe")}${hq("ctl_probe", "lbl_probe")}</span><div class="seg"><button id="iPrb1">1×</button><button id="iPrb10">10×</button></div></div>
         <div class="row"><label for="iOffRange">${t("lbl_offset")}</label><input id="iOffRange" type="range" min="-100" max="100" /><button id="iOffZero" class="small">0</button></div>
-        <div class="row"><span class="lbl">${t("lbl_zerocal")}${hq("ctl_autozero")}</span><button id="iAutozero" class="small">${t("btn_run_az")}</button></div>
+        <div class="row"><span class="lbl">${t("lbl_zerocal")}${hq("ctl_autozero", "btn_autozero")}</span><button id="iAutozero" class="small">${t("btn_run_az")}</button></div>
       `));
       insp.appendChild(makePane("meas", t("pane_meas"), t("sub_capture"), `<table class="data" id="iMeasTable"><tbody></tbody></table>`));
       insp.appendChild(makePane("genq", t("pane_genq"), state.gen.on ? t("btn_on") : t("btn_off"), `
@@ -1788,17 +1794,21 @@
     // Helper toggle, Language selector, and floating '?' popover
     $("btnHelper").addEventListener("click", () => setHelper(!helperOn));
     $("selLang").addEventListener("change", (e) => applyLanguage(e.target.value));
-    document.addEventListener("mouseover", (e) => {
+    document.addEventListener("pointerover", (e) => {
       if (!helperOn || helperPinned) return;
       const target = e.target.closest(".hq[data-help], .tab[data-help]");
-      if (!target) return;
+      if (!target) { hideHelperPop(false); return; }
+      if (e.relatedTarget && target.contains(e.relatedTarget)) return;
       const key = target.dataset.help;
-      const title = target.classList.contains("tab") ? (target.querySelector("[data-i18n]")?.textContent || "") : "";
+      const title = target.classList.contains("tab") ? (target.querySelector("[data-i18n]")?.textContent || "") : (target.dataset.helpTitle || "");
       showHelperPop(target, key, title);
     });
-    document.addEventListener("mouseout", (e) => {
+    document.addEventListener("pointerout", (e) => {
       if (!helperOn || helperPinned) return;
-      if (e.target.closest(".hq[data-help], .tab[data-help]")) hideHelperPop(false);
+      const from = e.target.closest(".hq[data-help], .tab[data-help]");
+      if (!from) return;
+      if (e.relatedTarget && from.contains(e.relatedTarget)) return;
+      hideHelperPop(false);
     });
     document.addEventListener("click", (e) => {
       const hBtn = e.target.closest(".hq[data-help]");
@@ -1807,7 +1817,7 @@
         const key = hBtn.dataset.help;
         const pop = $("helperPop");
         if (helperPinned && !pop.classList.contains("hidden") && pop.dataset.key === key) hideHelperPop(true);
-        else { helperPinned = true; pop.dataset.key = key; showHelperPop(hBtn, key, ""); }
+        else { helperPinned = true; pop.dataset.key = key; showHelperPop(hBtn, key, hBtn.dataset.helpTitle || ""); }
         return;
       }
       if (helperPinned) hideHelperPop(true);
