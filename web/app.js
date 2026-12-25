@@ -282,15 +282,15 @@
       lp.classList.add("hidden");
       lp.classList.remove("tall");
       insp.appendChild(makePane("trig", t("pane_trig"), `${trigName(state.trigMode)} · ${state.edge ? t("edge_fall") : t("edge_rise")}`, `
-        <div class="row"><label for="iTrigMode">${t("lbl_mode")}</label><select id="iTrigMode"><option value="0">${trigName(0)}</option><option value="1">${trigName(1)}</option><option value="2">${trigName(2)}</option></select></div>
-        <div class="row"><label>${t("lbl_edge")}</label><div class="seg"><button id="iEdgeR">${t("edge_rise")}</button><button id="iEdgeF">${t("edge_fall")}</button></div></div>
-        <div class="row"><label for="iTrigRange">${t("lbl_level")}</label><input id="iTrigRange" type="range" min="0" max="255" /><span id="iTrigVal" class="mono" style="width:54px;text-align:right"></span></div>
-        <div class="row"><label for="iPosRange">${t("lbl_pos")}</label><input id="iPosRange" type="range" min="0" max="299" /><span id="iPosVal" class="mono" style="width:54px;text-align:right"></span></div>
+        <div class="row"><span class="lbl">${t("lbl_mode")}${hq("ctl_tmode", "lbl_mode")}</span><select id="iTrigMode" aria-label="${t("lbl_mode")}"><option value="0">${trigName(0)}</option><option value="1">${trigName(1)}</option><option value="2">${trigName(2)}</option></select></div>
+        <div class="row"><span class="lbl">${t("lbl_edge")}${hq("ctl_edge", "lbl_edge")}</span><div class="seg"><button id="iEdgeR">${t("edge_rise")}</button><button id="iEdgeF">${t("edge_fall")}</button></div></div>
+        <div class="row"><span class="lbl">${t("lbl_level")}${hq("ctl_tlevel", "lbl_level")}</span><input id="iTrigRange" type="range" min="0" max="255" aria-label="${t("lbl_level")}" /><span id="iTrigVal" class="mono" style="width:54px;text-align:right"></span></div>
+        <div class="row"><span class="lbl">${t("lbl_pos")}${hq("ctl_tpos", "lbl_pos")}</span><input id="iPosRange" type="range" min="0" max="299" aria-label="${t("lbl_pos")}" /><span id="iPosVal" class="mono" style="width:54px;text-align:right"></span></div>
       `));
       insp.appendChild(makePane("vert", t("pane_vert"), P.fmtVdiv(P.VDIV_MV[state.vdiv], state.probeX10) + "/div", `
         <div class="row"><span class="lbl">${t("lbl_coupling")}${hq("ctl_cpl", "lbl_coupling")}</span><div class="seg"><button id="iCplDc">DC</button><button id="iCplAc">AC</button></div></div>
         <div class="row"><span class="lbl">${t("lbl_probe")}${hq("ctl_probe", "lbl_probe")}</span><div class="seg"><button id="iPrb1">1×</button><button id="iPrb10">10×</button></div></div>
-        <div class="row"><label for="iOffRange">${t("lbl_offset")}</label><input id="iOffRange" type="range" min="-100" max="100" /><button id="iOffZero" class="small">0</button></div>
+        <div class="row"><label for="iOffRange">${t("lbl_offset")}</label><input id="iOffRange" type="range" min="-100" max="100" /><div class="val-group"><span id="iOffVal" class="mono" style="min-width:48px;text-align:right"></span><button id="iOffZero" class="small" title="${t("tip_reset_off")}" aria-label="${t("tip_reset_off")}">↺</button></div></div>
         <div class="row"><span class="lbl">${t("lbl_zerocal")}${hq("ctl_autozero", "btn_autozero")}</span><button id="iAutozero" class="small">${t("btn_run_az")}</button></div>
       `));
       insp.appendChild(makePane("meas", t("pane_meas"), t("sub_capture"), `<table class="data" id="iMeasTable"><tbody></tbody></table>`));
@@ -502,6 +502,11 @@
       $("iPrb1").className = !state.probeX10 ? "on" : "";
       $("iPrb10").className = state.probeX10 ? "on" : "";
       $("iOffRange").value = String(state.offset);
+      if ($("iOffVal")) {
+        const offV = state.offset * vpcOf();
+        $("iOffVal").textContent = P.fmtSI(Math.abs(offV) < vpcOf() * 0.05 ? 0 : offV, "V", 2, true);
+        $("iOffVal").title = `${state.offset} codes (${(state.offset / P.CODES_PER_DIV).toFixed(2)} div)`;
+      }
       $("iGenOn").textContent = state.gen.on ? t("btn_on") : t("btn_off");
       $("iGenOn").className = state.gen.on ? "small gen-on" : "small";
       $("iGenWave").value = String(state.gen.wave);
