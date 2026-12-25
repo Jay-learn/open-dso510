@@ -1938,24 +1938,20 @@
     });
     const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || null;
     const syncFsUI = () => {
-      const active = !!fsEl() || document.body.classList.contains("is-fs");
+      const active = !!fsEl();
       const btn = $("btnFullscreen");
       if (!btn) return;
       btn.classList.toggle("on", active);
       btn.setAttribute("aria-pressed", String(active));
       btn.textContent = active ? "⤡" : "⤢";
-      btn.title = active ? "Exit fullscreen (Esc)" : "Toggle fullscreen (hides browser & tab bar)";
+      btn.title = active ? "Exit fullscreen (Esc)" : "Toggle browser fullscreen (same look as F11)";
       drawAll();
       setTimeout(drawAll, 120);
       setTimeout(drawAll, 280);
     };
-    const onFsChange = () => {
-      document.body.classList.toggle("is-fs", !!fsEl());
-      syncFsUI();
-    };
-    document.addEventListener("fullscreenchange", onFsChange);
-    document.addEventListener("webkitfullscreenchange", onFsChange);
-    document.addEventListener("mozfullscreenchange", onFsChange);
+    document.addEventListener("fullscreenchange", syncFsUI);
+    document.addEventListener("webkitfullscreenchange", syncFsUI);
+    document.addEventListener("mozfullscreenchange", syncFsUI);
     $("btnFullscreen").addEventListener("click", async () => {
       const root = document.documentElement;
       if (fsEl()) {
@@ -1963,27 +1959,22 @@
           if (document.exitFullscreen) await document.exitFullscreen();
           else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
           else if (document.mozCancelFullScreen) await document.mozCancelFullScreen();
-        } catch {
-          document.body.classList.remove("is-fs");
-          syncFsUI();
+        } catch (err) {
+          toast("Could not exit fullscreen — press Esc or F11", 3000);
         }
         return;
       }
-      if (document.body.classList.contains("is-fs")) {
-        document.body.classList.remove("is-fs");
-        syncFsUI();
+      if (Math.abs(window.innerHeight - screen.height) <= 2 && Math.abs(window.innerWidth - screen.width) <= 2) {
+        toast("Already in browser F11 fullscreen — press F11 to exit", 3200);
         return;
       }
       try {
-        if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: "hide" });
+        if (root.requestFullscreen) await root.requestFullscreen();
         else if (root.webkitRequestFullscreen) await root.webkitRequestFullscreen();
         else if (root.mozRequestFullScreen) await root.mozRequestFullScreen();
         else throw new Error("Fullscreen API unavailable");
-      } catch {
-        /* Fallback when browser/iframe denies Fullscreen API: still hide app tabs and remind user of F11. */
-        document.body.classList.add("is-fs");
-        syncFsUI();
-        toast("App tabs hidden — press F11 to hide browser tabs too", 3200);
+      } catch (err) {
+        toast(`Fullscreen blocked (${err && err.name ? err.name : "error"}) — press F11`, 3500);
       }
     });
 
@@ -2040,14 +2031,7 @@
       }
       if (helperPinned) hideHelperPop(true);
     });
-    window.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      hideHelperPop(true);
-      if (document.body.classList.contains("is-fs") && !fsEl()) {
-        document.body.classList.remove("is-fs");
-        syncFsUI();
-      }
-    });
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") hideHelperPop(true); });
 
     // Help modal & USB safety banner (stays open while hovered)
     $("btnHelp").addEventListener("click", () => $("modalHelp").classList.remove("hidden"));

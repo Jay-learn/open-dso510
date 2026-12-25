@@ -413,9 +413,8 @@ body.helper-on .hq { display: inline-flex; }
 .toast.hidden { opacity: 0; }
 .hidden { display: none !important; }
 
-/* Fullscreen mode: hide top app tab bar so the waveform gets the full screen (browser chrome hidden via Fullscreen API) */
-body.is-fs .hdr { display: none; }
-body.is-fs .safety-banner { top: 8px; }
+/* Keep fullscreen button crisp and unclipped inside plot toolbar */
+#btnFullscreen { flex: 0 0 auto; }
 
 /* Responsive narrow laptops */
 @media (max-width: 1080px) {
