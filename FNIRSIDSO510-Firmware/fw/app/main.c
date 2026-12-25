@@ -610,8 +610,10 @@ static int hook_ctrl(sp_cmd_t cmd, uint32_t arg) {
         remote_chg |= ACT_SAVE;
         return 0;
     case SP_CMD_KEY: {
-        if (arg == 0 || arg >= NUM_KEYS) return -1;  /* refuse remote KEY_POWER for safety */
-        kev_t ev = {(uint8_t)arg, KEV_SHORT};
+        uint8_t long_press = (uint8_t)((arg & 0x80u) != 0u);
+        uint8_t k = (uint8_t)(arg & 0x7Fu);
+        if (k == 0 || k >= NUM_KEYS) return -1;  /* refuse remote KEY_POWER (even long) for safety */
+        kev_t ev = {long_press ? KEV_LONG : KEV_SHORT, k};  /* kev_t is {type, key}! */
         remote_chg |= control_handle(&st, ev);
         return 0;
     }

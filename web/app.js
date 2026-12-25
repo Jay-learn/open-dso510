@@ -3,7 +3,17 @@
   "use strict";
   const P = window.DSOProto;
   const D = window.DSODsp;
+  const I = window.DSOI18n;
+  const t = (k) => I.t(k);
+  const h = (k) => I.h(k);
   const $ = (id) => document.getElementById(id);
+  const waveName = (i) => t(`wave_${i}`);
+  const trigName = (m) => t(`tmode_${m}`);
+  const hq = (key) => `<button type="button" class="hq" data-help="${key}" aria-label="Help: ${key}">?</button>`;
+  let helperOn = false;
+  let helperPinned = false;
+  let modeClickTimer = null;
+  try { helperOn = localStorage.getItem("dso510_helper") === "1"; } catch {}
 
   /* ---- Application state ---- */
   const state = {
@@ -137,15 +147,74 @@
   function updateStateChip() {
     const f = heldFrame || currentFrame;
     const chip = $("stateChip");
-    if (frozen) { chip.className = "state-chip stopped"; $("stateLabel").textContent = "Frozen"; }
-    else if (!state.run) { chip.className = "state-chip stopped"; $("stateLabel").textContent = "Stopped"; }
+    if (frozen) { chip.className = "state-chip stopped"; $("stateLabel").textContent = t("st_frozen"); }
+    else if (!state.run) { chip.className = "state-chip stopped"; $("stateLabel").textContent = t("st_stopped"); }
     else {
       chip.className = "state-chip";
-      if (f && f.meta.triggered) $("stateLabel").textContent = "Running · triggered";
-      else if (state.trigMode === 1) $("stateLabel").textContent = "Armed · normal";
-      else if (state.trigMode === 2) $("stateLabel").textContent = "Armed · single";
-      else $("stateLabel").textContent = "Running · auto";
+      if (f && f.meta.triggered) $("stateLabel").textContent = t("st_trig");
+      else if (state.trigMode === 1) $("stateLabel").textContent = t("st_norm");
+      else if (state.trigMode === 2) $("stateLabel").textContent = t("st_single");
+      else $("stateLabel").textContent = t("st_auto");
     }
+  }
+
+  function refreshStaticI18n() {
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    const sp = $("selPersist");
+    if (sp) Array.from(sp.options).forEach((o, i) => { o.textContent = t(`pers_${i}`); });
+    const tm = $("selTrigMode");
+    if (tm) Array.from(tm.options).forEach((o, i) => { o.textContent = trigName(i); });
+    $("connText").textContent = mode === "live" ? t("conn_live") : t("conn_demo");
+    $("btnConnect").textContent = mode === "live" ? t("btn_disconnect") : t("btn_connect");
+    if (mode === "demo") $("tkStatus").textContent = t("tk_demo");
+  }
+
+  function showHelperPop(anchor, helpKey, titleText = "") {
+    const pop = $("helperPop");
+    const body = h(helpKey);
+    if (!pop || !body) return;
+    const head = titleText || (anchor.dataset.helpTitle || "");
+    pop.innerHTML = (head ? `<div class="hp-head">${head}</div>` : "") + `<div>${body}</div>`;
+    pop.classList.remove("hidden");
+    const r = anchor.getBoundingClientRect();
+    const pr = pop.getBoundingClientRect();
+    let left = r.left + r.width / 2 - pr.width / 2;
+    let top = r.bottom + 8;
+    if (left + pr.width > window.innerWidth - 10) left = window.innerWidth - pr.width - 10;
+    if (left < 10) left = 10;
+    if (top + pr.height > window.innerHeight - 10) top = Math.max(10, r.top - pr.height - 8);
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
+
+  function hideHelperPop(force = false) {
+    if (helperPinned && !force) return;
+    helperPinned = false;
+    const pop = $("helperPop");
+    if (pop) pop.classList.add("hidden");
+  }
+
+  function setHelper(on) {
+    helperOn = !!on;
+    document.body.classList.toggle("helper-on", helperOn);
+    if ($("btnHelper")) {
+      $("btnHelper").classList.toggle("on", helperOn);
+      $("btnHelper").setAttribute("aria-pressed", String(helperOn));
+    }
+    try { localStorage.setItem("dso510_helper", helperOn ? "1" : "0"); } catch {}
+    if (!helperOn) hideHelperPop(true);
+  }
+
+  function applyLanguage(code) {
+    I.setLang(code);
+    if ($("selLang")) $("selLang").value = I.getLang();
+    hideHelperPop(true);
+    refreshStaticI18n();
+    renderInspector();
+    syncUI();
+    drawAll();
   }
 
   /* ---- Sync controls from `state` ---- */
@@ -154,7 +223,7 @@
     $("selTdiv").value = String(state.tdiv);
     $("selVdiv").value = String(state.vdiv);
     $("selTrigMode").value = String(state.trigMode);
-    $("btnRunStop").textContent = state.run ? "Stop" : "Run";
+    $("btnRunStop").textContent = state.run ? t("btn_stop") : t("btn_run");
     $("btnRunStop").className = state.run ? "run-on" : "danger";
     $("btnCh1Badge").textContent = state.couplingDc ? "DC" : "AC";
     $("btnProbe").textContent = state.probeX10 ? "10×" : "1×";
@@ -163,7 +232,7 @@
     $("btnEdgeFall").className = state.edge === 1 ? "on" : "";
     const tv = codeToVolts(state.trigLevel);
     if (document.activeElement !== $("inpTrigLvl")) $("inpTrigLvl").value = tv.toFixed(2);
-    $("btnGenQuick").textContent = state.gen.on ? "GEN ON" : "GEN OFF";
+    $("btnGenQuick").textContent = state.gen.on ? t("btn_gen_on") : t("btn_gen_off");
     $("btnGenQuick").className = state.gen.on ? "gen-on" : "";
     if ($("selPersist")) {
       $("selPersist").value = String(state.persist);
@@ -191,8 +260,11 @@
     const div = document.createElement("div");
     div.className = "pane" + (collapsed ? " collapsed" : "");
     div.dataset.pane = id;
-    div.innerHTML = `<div class="ph"><span>${title}</span><span class="sub">${sub || ""}</span></div><div class="pb">${bodyHtml}</div>`;
-    div.querySelector(".ph").addEventListener("click", () => div.classList.toggle("collapsed"));
+    div.innerHTML = `<div class="ph"><span class="ph-title"><span>${title}</span>${hq("pane_" + id)}</span><span class="sub">${sub || ""}</span></div><div class="pb">${bodyHtml}</div>`;
+    div.querySelector(".ph").addEventListener("click", (e) => {
+      if (e.target.closest(".hq")) return;
+      div.classList.toggle("collapsed");
+    });
     return div;
   }
 
@@ -203,29 +275,29 @@
     if (activeTab === "scope") {
       lp.classList.add("hidden");
       lp.classList.remove("tall");
-      insp.appendChild(makePane("trig", "Trigger", `${P.TRIG_MODES[state.trigMode]} · ${state.edge ? "Falling" : "Rising"}`, `
-        <div class="row"><label for="iTrigMode">Mode</label><select id="iTrigMode"><option value="0">Auto</option><option value="1">Normal</option><option value="2">Single</option></select></div>
-        <div class="row"><label>Edge</label><div class="seg"><button id="iEdgeR">Rising ↗</button><button id="iEdgeF">Falling ↘</button></div></div>
-        <div class="row"><label for="iTrigRange">Level</label><input id="iTrigRange" type="range" min="0" max="255" /><span id="iTrigVal" class="mono" style="width:54px;text-align:right"></span></div>
-        <div class="row"><label for="iPosRange">Position</label><input id="iPosRange" type="range" min="0" max="299" /><span id="iPosVal" class="mono" style="width:54px;text-align:right"></span></div>
+      insp.appendChild(makePane("trig", t("pane_trig"), `${trigName(state.trigMode)} · ${state.edge ? t("edge_fall") : t("edge_rise")}`, `
+        <div class="row"><label for="iTrigMode">${t("lbl_mode")}</label><select id="iTrigMode"><option value="0">${trigName(0)}</option><option value="1">${trigName(1)}</option><option value="2">${trigName(2)}</option></select></div>
+        <div class="row"><label>${t("lbl_edge")}</label><div class="seg"><button id="iEdgeR">${t("edge_rise")}</button><button id="iEdgeF">${t("edge_fall")}</button></div></div>
+        <div class="row"><label for="iTrigRange">${t("lbl_level")}</label><input id="iTrigRange" type="range" min="0" max="255" /><span id="iTrigVal" class="mono" style="width:54px;text-align:right"></span></div>
+        <div class="row"><label for="iPosRange">${t("lbl_pos")}</label><input id="iPosRange" type="range" min="0" max="299" /><span id="iPosVal" class="mono" style="width:54px;text-align:right"></span></div>
       `));
-      insp.appendChild(makePane("vert", "Vertical (CH1)", P.fmtVdiv(P.VDIV_MV[state.vdiv], state.probeX10) + "/div", `
-        <div class="row"><label>Coupling</label><div class="seg"><button id="iCplDc">DC</button><button id="iCplAc">AC</button></div></div>
-        <div class="row"><label>Probe</label><div class="seg"><button id="iPrb1">1×</button><button id="iPrb10">10×</button></div></div>
-        <div class="row"><label for="iOffRange">Offset</label><input id="iOffRange" type="range" min="-100" max="100" /><button id="iOffZero" class="small">0</button></div>
-        <div class="row"><label>Zero Cal</label><button id="iAutozero" class="small">Run Auto-Zero</button></div>
+      insp.appendChild(makePane("vert", t("pane_vert"), P.fmtVdiv(P.VDIV_MV[state.vdiv], state.probeX10) + "/div", `
+        <div class="row"><span class="lbl">${t("lbl_coupling")}${hq("ctl_cpl")}</span><div class="seg"><button id="iCplDc">DC</button><button id="iCplAc">AC</button></div></div>
+        <div class="row"><span class="lbl">${t("lbl_probe")}${hq("ctl_probe")}</span><div class="seg"><button id="iPrb1">1×</button><button id="iPrb10">10×</button></div></div>
+        <div class="row"><label for="iOffRange">${t("lbl_offset")}</label><input id="iOffRange" type="range" min="-100" max="100" /><button id="iOffZero" class="small">0</button></div>
+        <div class="row"><span class="lbl">${t("lbl_zerocal")}${hq("ctl_autozero")}</span><button id="iAutozero" class="small">${t("btn_run_az")}</button></div>
       `));
-      insp.appendChild(makePane("meas", "Measurements", "This capture", `<table class="data" id="iMeasTable"><tbody></tbody></table>`));
-      insp.appendChild(makePane("genq", "Signal Generator", state.gen.on ? "ON" : "OFF", `
-        <div class="row"><span class="lbl">Output</span><button id="iGenOn" class="small">ON</button></div>
-        <div class="row"><label for="iGenWave">Wave</label><select id="iGenWave">${P.WAVE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join("")}</select></div>
-        <div class="row"><label for="iGenFreq">Freq (Hz)</label><input id="iGenFreq" type="number" min="1" max="50000" step="1" style="width:94px" /></div>
-        <div class="row"><label for="iGenAmp">Amp (Vpp)</label><input id="iGenAmp" type="number" min="0.1" max="3.0" step="0.1" /></div>
+      insp.appendChild(makePane("meas", t("pane_meas"), t("sub_capture"), `<table class="data" id="iMeasTable"><tbody></tbody></table>`));
+      insp.appendChild(makePane("genq", t("pane_genq"), state.gen.on ? t("btn_on") : t("btn_off"), `
+        <div class="row"><span class="lbl">${t("lbl_output")}</span><button id="iGenOn" class="small">${state.gen.on ? t("btn_on") : t("btn_off")}</button></div>
+        <div class="row"><label for="iGenWave">${t("lbl_wave")}</label><select id="iGenWave">${P.WAVE_NAMES.map((_, i) => `<option value="${i}">${waveName(i)}</option>`).join("")}</select></div>
+        <div class="row"><label for="iGenFreq">${t("lbl_freq_hz")}</label><input id="iGenFreq" type="number" min="1" max="50000" step="1" style="width:94px" /></div>
+        <div class="row"><label for="iGenAmp">${t("lbl_amp_vpp")}</label><input id="iGenAmp" type="number" min="0.1" max="3.0" step="0.1" /></div>
       `, false));
-      insp.appendChild(makePane("keys", "Remote Hardware Keys", "DSO-510", `
+      insp.appendChild(makePane("keys", t("pane_keys"), "DSO-510", `
         <div class="hw-keys">
-          <button data-hwk="5">AUTO</button>
-          <button data-hwk="4">MODE</button>
+          <button data-hwk="5">${t("hk_auto")}</button>
+          <button data-hwk="4" title="Single-click: cycle controls · Double-click: open/close Settings">${t("hk_mode")}</button>
           <button data-hwk="2">▲</button>
           <button data-hwk="3">▼</button>
           <button data-hwk="8">◄</button>
@@ -233,75 +305,75 @@
           <button data-hwk="6">►</button>
           <button data-hwk="1">RUN</button>
         </div>
-        <div class="hw-note">Mirrors front-panel buttons directly on the scope (Power key blocked over USB for safety).</div>
+        <div class="hw-note">${t("hw_note")}</div>
       `, true));
       bindScopeInspector();
     } else if (activeTab === "fft") {
       lp.classList.remove("hidden");
       lp.classList.remove("tall");
-      $("lowerTitle").textContent = "TIME TRACE";
+      $("lowerTitle").textContent = t("lp_time");
       $("lowerBody").innerHTML = `<canvas id="timeSubCanvas"></canvas>`;
-      insp.appendChild(makePane("fftcfg", "FFT Settings", "Radix-2", `
-        <div class="row"><label for="iFftWin">Window</label><select id="iFftWin">
-          <option value="hann">Hann</option><option value="hamming">Hamming</option>
-          <option value="blackman">Blackman</option><option value="rect">Rectangular</option>
+      insp.appendChild(makePane("fftcfg", t("pane_fftcfg"), t("sub_radix2"), `
+        <div class="row"><label for="iFftWin">${t("lbl_window")}</label><select id="iFftWin">
+          <option value="hann">${t("win_hann")}</option><option value="hamming">${t("win_hamming")}</option>
+          <option value="blackman">${t("win_blackman")}</option><option value="rect">${t("win_rect")}</option>
         </select></div>
-        <div class="row"><label>Bins</label><span id="iFftBins" class="mono dim">—</span></div>
-        <div class="row"><label>Resolution</label><span id="iFftDf" class="mono dim">—</span></div>
+        <div class="row"><label>${t("lbl_bins")}</label><span id="iFftBins" class="mono dim">—</span></div>
+        <div class="row"><label>${t("lbl_res")}</label><span id="iFftDf" class="mono dim">—</span></div>
       `));
-      insp.appendChild(makePane("peaks", "Detected Peaks", "Top 8", `<table class="data" id="iPeakTable"><thead><tr><th>Har</th><th>Freq</th><th>Level</th><th>Rel</th></tr></thead><tbody></tbody></table>`));
+      insp.appendChild(makePane("peaks", t("pane_peaks"), t("sub_top8"), `<table class="data" id="iPeakTable"><thead><tr><th>${t("th_har")}</th><th>${t("th_freq")}</th><th>${t("th_level")}</th><th>${t("th_rel")}</th></tr></thead><tbody></tbody></table>`));
       $("iFftWin").value = fftWindow;
       $("iFftWin").addEventListener("change", (e) => { fftWindow = e.target.value; drawAll(); });
     } else if (activeTab === "measure") {
       lp.classList.remove("hidden");
       lp.classList.add("tall");
-      $("lowerTitle").textContent = "STATISTICS (ALL 12 MEASUREMENTS)";
+      $("lowerTitle").textContent = t("lp_stats");
       $("lowerSub").textContent = "";
-      $("lowerBody").innerHTML = `<table class="data" id="statTable"><thead><tr><th>Metric</th><th>Now</th><th>Mean</th><th>Min</th><th>Max</th><th style="text-transform:none">σ</th><th>N</th></tr></thead><tbody></tbody></table>`;
-      insp.appendChild(makePane("cur", "Cursors", showCursors ? "ON" : "OFF", `
-        <div class="row"><label>Enabled</label><button id="iCurTog" class="small">${showCursors ? "Hide" : "Show"}</button></div>
-        <div class="row"><label>Cursor A</label><span id="iCurA" class="mono">—</span></div>
-        <div class="row"><label>Cursor B</label><span id="iCurB" class="mono">—</span></div>
+      $("lowerBody").innerHTML = `<table class="data" id="statTable"><thead><tr><th>${t("th_metric")}</th><th>${t("th_now")}</th><th>${t("th_mean")}</th><th>${t("th_min")}</th><th>${t("th_max")}</th><th style="text-transform:none">σ</th><th>N</th></tr></thead><tbody></tbody></table>`;
+      insp.appendChild(makePane("cur", t("pane_cur"), showCursors ? t("btn_on") : t("btn_off"), `
+        <div class="row"><label>${t("lbl_enabled")}</label><button id="iCurTog" class="small">${showCursors ? t("btn_hide") : t("btn_show")}</button></div>
+        <div class="row"><label>${t("lbl_cur_a")}</label><span id="iCurA" class="mono">—</span></div>
+        <div class="row"><label>${t("lbl_cur_b")}</label><span id="iCurB" class="mono">—</span></div>
         <div class="row"><label>Δt</label><span id="iCurDt" class="mono trig-c">—</span></div>
         <div class="row"><label>1 / Δt</label><span id="iCurF" class="mono cyan-c">—</span></div>
-        <div class="row"><label>ΔV (at A→B)</label><span id="iCurDv" class="mono c1">—</span></div>
+        <div class="row"><label>ΔV (A→B)</label><span id="iCurDv" class="mono c1">—</span></div>
       `));
-      insp.appendChild(makePane("statctl", "Statistics", "Running", `
-        <div class="row"><label>History</label><button id="iStatReset" class="small danger">Reset Statistics</button></div>
+      insp.appendChild(makePane("statctl", t("pane_statctl"), t("sub_running"), `
+        <div class="row"><label>${t("lbl_history")}</label><button id="iStatReset" class="small danger">${t("btn_reset_stats")}</button></div>
       `));
       $("iCurTog").addEventListener("click", () => { showCursors = !showCursors; $("btnCursors").classList.toggle("on", showCursors); renderInspector(); updateMarkers(); drawAll(); });
       $("iStatReset").addEventListener("click", () => { stats.reset(); renderStatsTable(); toast("Statistics reset"); });
     } else if (activeTab === "gen") {
       lp.classList.add("hidden");
       lp.classList.remove("tall");
-      insp.appendChild(makePane("genfull", "Function Generator", "0–50 kHz · DAC1", `
+      insp.appendChild(makePane("genfull", t("pane_genfull"), "0–50 kHz · DAC1", `
         <canvas id="genPreview" class="gen-preview"></canvas>
-        <div class="row"><span class="lbl">Output</span><button id="gOn" class="small">ON</button></div>
-        <div class="row"><label for="gWave">Waveform</label><select id="gWave">${P.WAVE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join("")}</select></div>
-        <div class="row"><label for="gFreq">Frequency</label><div class="val-group"><input id="gFreq" type="number" min="1" max="50000" step="1" style="width:94px" /><span class="dim mono">Hz</span></div></div>
-        <div class="row"><label>Quick Freq</label><div class="seg">
+        <div class="row"><span class="lbl">${t("lbl_output")}</span><button id="gOn" class="small">${state.gen.on ? t("btn_on") : t("btn_off")}</button></div>
+        <div class="row"><label for="gWave">${t("lbl_waveform")}</label><select id="gWave">${P.WAVE_NAMES.map((_, i) => `<option value="${i}">${waveName(i)}</option>`).join("")}</select></div>
+        <div class="row"><label for="gFreq">${t("lbl_frequency")}</label><div class="val-group"><input id="gFreq" type="number" min="1" max="50000" step="1" style="width:94px" /><span class="dim mono">Hz</span></div></div>
+        <div class="row"><label>${t("lbl_quick_freq")}</label><div class="seg">
           <button data-gf="100" class="small">100</button><button data-gf="1000" class="small">1k</button>
           <button data-gf="10000" class="small">10k</button><button data-gf="50000" class="small">50k</button>
         </div></div>
-        <div class="row"><label for="gAmp">Amplitude</label><input id="gAmp" type="range" min="1" max="30" /><span id="gAmpV" class="mono" style="width:52px;text-align:right"></span></div>
-        <div class="row"><label for="gOff">Offset / DC</label><input id="gOff" type="range" min="0" max="31" /><span id="gOffV" class="mono" style="width:52px;text-align:right"></span></div>
-        <div class="row"><label for="gDuty">Duty (Sq)</label><input id="gDuty" type="range" min="1" max="99" /><span id="gDutyV" class="mono" style="width:44px;text-align:right"></span></div>
-        <div class="hw-note">Output appears on the top-edge <strong>DDS</strong> MCX jack (0.0–3.1 V max). Runs concurrently with scope captures.</div>
+        <div class="row"><label for="gAmp">${t("lbl_amp")}</label><input id="gAmp" type="range" min="1" max="30" /><span id="gAmpV" class="mono" style="width:52px;text-align:right"></span></div>
+        <div class="row"><label for="gOff">${t("lbl_off_dc")}</label><input id="gOff" type="range" min="0" max="31" /><span id="gOffV" class="mono" style="width:52px;text-align:right"></span></div>
+        <div class="row"><label for="gDuty">${t("lbl_duty_sq")}</label><input id="gDuty" type="range" min="1" max="99" /><span id="gDutyV" class="mono" style="width:44px;text-align:right"></span></div>
+        <div class="hw-note">${t("gen_note")}</div>
       `));
       bindGenInspector();
       drawGenPreview();
     } else if (activeTab === "logger") {
       lp.classList.remove("hidden");
       lp.classList.remove("tall");
-      $("lowerTitle").textContent = "CONTINUOUS STREAM LOGGER";
+      $("lowerTitle").textContent = t("lp_logger");
       $("lowerSub").textContent = "";
       $("lowerBody").innerHTML = `<div style="padding:10px;display:flex;gap:20px;flex-wrap:wrap;font-family:var(--mono);font-size:12px" id="logSummary"></div>`;
-      insp.appendChild(makePane("logctl", "USB Logger", "Gap-free up to 500 kS/s", `
-        <div class="row"><label for="lRate">Sample Rate</label><select id="lRate">${P.LOG_RATES.map(r => `<option value="${r}">${P.fmtSI(r, "S/s", 3, true)}</option>`).join("")}</select></div>
-        <div class="row"><label for="lWin">Window</label><select id="lWin"><option value="1">1 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div>
-        <div class="row"><button id="lStart" style="flex:1" class="run-on">${logState.active ? "Stop Logger" : "Start Logger"}</button></div>
-        <div class="row"><span class="lbl">Record CSV</span><div class="val-group"><button id="lRec" class="small ${logState.recording ? "danger" : ""}">${logState.recording ? "Stop & Save" : "Start Recording"}</button><button id="lOpenViewer" class="small" ${logState.csvLines.length > 3 ? "" : "disabled"}>Open Last</button></div></div>
-        <div class="hw-note">Streams continuously from the DSO-510 over USB CDC (requires live USB connection; demo mode simulates data).</div>
+      insp.appendChild(makePane("logctl", t("pane_logctl"), t("sub_log_cap"), `
+        <div class="row"><label for="lRate">${t("lbl_rate")}</label><select id="lRate">${P.LOG_RATES.map(r => `<option value="${r}">${P.fmtSI(r, "S/s", 3, true)}</option>`).join("")}</select></div>
+        <div class="row"><label for="lWin">${t("lbl_win")}</label><select id="lWin"><option value="1">1 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div>
+        <div class="row"><button id="lStart" style="flex:1" class="run-on">${logState.active ? t("btn_log_stop") : t("btn_log_start")}</button></div>
+        <div class="row"><span class="lbl">${t("lbl_rec_csv")}</span><div class="val-group"><button id="lRec" class="small ${logState.recording ? "danger" : ""}">${logState.recording ? t("btn_rec_stop") : t("btn_rec_start")}</button><button id="lOpenViewer" class="small" ${logState.csvLines.length > 3 ? "" : "disabled"}>${t("btn_open_last")}</button></div></div>
+        <div class="hw-note">${t("log_note")}</div>
       `));
       $("lRate").value = String(logState.rateHz);
       $("lWin").value = String(logState.windowSec);
@@ -314,20 +386,20 @@
     } else if (activeTab === "viewer") {
       lp.classList.remove("hidden");
       lp.classList.remove("tall");
-      $("lowerTitle").textContent = "CSV RECORDING SUMMARY";
-      $("lowerSub").textContent = viewer.name ? `${viewer.name} · ${viewer.kind}` : "no file loaded";
+      $("lowerTitle").textContent = t("lp_viewer");
+      $("lowerSub").textContent = viewer.name ? `${viewer.name} · ${viewer.kind}` : t("v_no_file");
       $("lowerBody").innerHTML = `<div class="viewer-summary" id="viewerSummary"></div>`;
-      insp.appendChild(makePane("vfile", "CSV File", viewer.name ? viewer.kind : "Offline", `
-        <div class="row"><button id="vOpen" style="flex:1" class="on">Open CSV File</button><button id="vClear" class="small" ${viewer.volts ? "" : "disabled"}>Clear</button></div>
-        <div class="row"><button id="vLoadLog" style="flex:1" ${logState.csvLines.length > 3 ? "" : "disabled"}>Load Last Logger CSV</button></div>
-        <div id="vMeta" class="viewer-meta">Drop a DSO-510 <code>CAPxxxx.CSV</code>, captured CSV, or Logger CSV anywhere on the plot. Everything stays locally inside your browser.</div>
+      insp.appendChild(makePane("vfile", t("pane_vfile"), viewer.name ? viewer.kind : t("sub_offline"), `
+        <div class="row"><button id="vOpen" style="flex:1" class="on">${t("btn_open_csv")}</button><button id="vClear" class="small" ${viewer.volts ? "" : "disabled"}>${t("btn_clear")}</button></div>
+        <div class="row"><button id="vLoadLog" style="flex:1" ${logState.csvLines.length > 3 ? "" : "disabled"}>${t("btn_load_last_log")}</button></div>
+        <div id="vMeta" class="viewer-meta">${t("v_meta_empty")}</div>
       `));
-      insp.appendChild(makePane("vzoom", "Zoom & View", viewer.volts ? `${(1 / Math.max(0.0005, viewer.frac)).toFixed(1)}×` : "1.0×", `
-        <div class="row"><div class="seg" style="flex:1"><button id="vZoomIn" style="flex:1">Zoom +</button><button id="vZoomOut" style="flex:1">Zoom −</button><button id="vFit" style="flex:1">Fit All</button></div></div>
-        <div class="row"><button id="vPanL" class="small" style="flex:1">◀ Pan</button><button id="vPanR" class="small" style="flex:1">Pan ▶</button></div>
-        <div class="hw-note">Drag the <strong>REC</strong> bar to pan, scroll wheel to zoom, and click <strong>Cursors</strong> above for A→B timing and voltage deltas.</div>
+      insp.appendChild(makePane("vzoom", t("pane_vzoom"), viewer.volts ? `${(1 / Math.max(0.0005, viewer.frac)).toFixed(1)}×` : "1.0×", `
+        <div class="row"><div class="seg" style="flex:1"><button id="vZoomIn" style="flex:1">${t("btn_zoom_in")}</button><button id="vZoomOut" style="flex:1">${t("btn_zoom_out")}</button><button id="vFit" style="flex:1">${t("btn_fit_all")}</button></div></div>
+        <div class="row"><button id="vPanL" class="small" style="flex:1">${t("btn_pan_l")}</button><button id="vPanR" class="small" style="flex:1">${t("btn_pan_r")}</button></div>
+        <div class="hw-note">${t("v_zoom_note")}</div>
       `));
-      insp.appendChild(makePane("vmeas", "Window Measurements", "Visible range", `<table class="data" id="vMeasTable"><tbody></tbody></table>`));
+      insp.appendChild(makePane("vmeas", t("pane_vmeas"), t("sub_visible"), `<table class="data" id="vMeasTable"><tbody></tbody></table>`));
       $("vOpen").addEventListener("click", () => $("csvFileInput").click());
       $("vClear").addEventListener("click", () => {
         viewer.name = ""; viewer.size = 0; viewer.kind = ""; viewer.meta = {}; viewer.gaps = [];
@@ -367,8 +439,25 @@
     $("iGenFreq").addEventListener("change", (e) => setGen({ freqHz: Math.max(1, Math.min(50000, Math.round(+e.target.value || 1000))) }));
     $("iGenAmp").addEventListener("change", (e) => setGen({ ampDv: Math.max(1, Math.min(30, Math.round((+e.target.value || 1) * 10))) }));
     document.querySelectorAll("[data-hwk]").forEach(btn => {
+      const k = +btn.dataset.hwk;
+      if (k === 4) {
+        /* MODE: single-click cycles controls (KEY 4); double-click opens/closes Settings (KEY 4 | 0x80 = 132). */
+        btn.addEventListener("click", () => {
+          clearTimeout(modeClickTimer);
+          modeClickTimer = setTimeout(() => {
+            if (mode === "live") { if (!canMutate()) return; sendCmd("KEY 4"); }
+            else toast("Demo: MODE (short)");
+          }, 260);
+        });
+        btn.addEventListener("dblclick", (e) => {
+          e.preventDefault();
+          clearTimeout(modeClickTimer);
+          if (mode === "live") { if (!canMutate()) return; sendCmd("KEY 132"); }
+          else toast("Demo: MODE double-click (Settings)");
+        });
+        return;
+      }
       btn.addEventListener("click", () => {
-        const k = +btn.dataset.hwk;
         if (mode === "live") { if (!canMutate()) return; sendCmd(`KEY ${k}`); }
         else toast(`Demo: hardware key #${k}`);
       });
@@ -390,10 +479,10 @@
       const el = document.querySelector(`[data-pane="${pane}"] .ph .sub`);
       if (el) el.textContent = text;
     };
-    setSub("trig", `${P.TRIG_MODES[state.trigMode]} · ${state.edge ? "Falling" : "Rising"}`);
+    setSub("trig", `${trigName(state.trigMode)} · ${state.edge ? t("edge_fall") : t("edge_rise")}`);
     setSub("vert", P.fmtVdiv(P.VDIV_MV[state.vdiv], state.probeX10) + "/div");
-    setSub("genq", state.gen.on ? "ON" : "OFF");
-    setSub("cur", showCursors ? "ON" : "OFF");
+    setSub("genq", state.gen.on ? t("btn_on") : t("btn_off"));
+    setSub("cur", showCursors ? t("btn_on") : t("btn_off"));
     if ($("iTrigMode")) {
       $("iTrigMode").value = String(state.trigMode);
       $("iEdgeR").className = state.edge === 0 ? "on" : "";
@@ -407,14 +496,14 @@
       $("iPrb1").className = !state.probeX10 ? "on" : "";
       $("iPrb10").className = state.probeX10 ? "on" : "";
       $("iOffRange").value = String(state.offset);
-      $("iGenOn").textContent = state.gen.on ? "ON" : "OFF";
+      $("iGenOn").textContent = state.gen.on ? t("btn_on") : t("btn_off");
       $("iGenOn").className = state.gen.on ? "small gen-on" : "small";
       $("iGenWave").value = String(state.gen.wave);
       if (document.activeElement !== $("iGenFreq")) $("iGenFreq").value = String(state.gen.freqHz);
       if (document.activeElement !== $("iGenAmp")) $("iGenAmp").value = (state.gen.ampDv / 10).toFixed(1);
     }
     if ($("gOn")) {
-      $("gOn").textContent = state.gen.on ? "ON" : "OFF";
+      $("gOn").textContent = state.gen.on ? t("btn_on") : t("btn_off");
       $("gOn").className = state.gen.on ? "small gen-on" : "small";
       $("gWave").value = String(state.gen.wave);
       if (document.activeElement !== $("gFreq")) $("gFreq").value = String(state.gen.freqHz);
@@ -512,7 +601,7 @@
       toast("Logger stopped");
     }
     if ($("lStart")) {
-      $("lStart").textContent = logState.active ? "Stop Logger" : "Start Logger";
+      $("lStart").textContent = logState.active ? t("btn_log_stop") : t("btn_log_start");
       $("lStart").className = logState.active ? "danger" : "run-on";
     }
     updateLogSummary();
@@ -536,7 +625,7 @@
       toast("Logger CSV saved — click Open Last to view it", 3200);
     }
     if ($("lRec")) {
-      $("lRec").textContent = logState.recording ? "Stop & Save" : "Start Recording";
+      $("lRec").textContent = logState.recording ? t("btn_rec_stop") : t("btn_rec_start");
       $("lRec").className = logState.recording ? "small danger" : "small";
     }
   }
@@ -545,12 +634,12 @@
     const el = $("logSummary");
     if (!el) return;
     el.innerHTML = `
-      <div><span class="muted">RATE</span><div class="cyan-c">${P.fmtSI(logState.rateHz, "S/s", 3, true)}</div></div>
-      <div><span class="muted">SAMPLES</span><div>${logState.count.toLocaleString()}</div></div>
-      <div><span class="muted">DROPPED</span><div class="${logState.dropped ? "err-c" : "ok-c"}">${logState.dropped}</div></div>
-      <div><span class="muted">MIN</span><div>${Number.isFinite(logState.vmin) ? P.fmtSI(logState.vmin, "V", 3) : "—"}</div></div>
-      <div><span class="muted">MAX</span><div>${Number.isFinite(logState.vmax) ? P.fmtSI(logState.vmax, "V", 3) : "—"}</div></div>
-      <div><span class="muted">MEAN</span><div class="c1">${logState.count ? P.fmtSI(logState.vmean, "V", 3) : "—"}</div></div>
+      <div><span class="muted">${t("sum_rate")}</span><div class="cyan-c">${P.fmtSI(logState.rateHz, "S/s", 3, true)}</div></div>
+      <div><span class="muted">${t("sum_samples")}</span><div>${logState.count.toLocaleString()}</div></div>
+      <div><span class="muted">${t("sum_dropped")}</span><div class="${logState.dropped ? "err-c" : "ok-c"}">${logState.dropped}</div></div>
+      <div><span class="muted">${t("sum_min")}</span><div>${Number.isFinite(logState.vmin) ? P.fmtSI(logState.vmin, "V", 3) : "—"}</div></div>
+      <div><span class="muted">${t("sum_max")}</span><div>${Number.isFinite(logState.vmax) ? P.fmtSI(logState.vmax, "V", 3) : "—"}</div></div>
+      <div><span class="muted">${t("sum_mean")}</span><div class="c1">${logState.count ? P.fmtSI(logState.vmean, "V", 3) : "—"}</div></div>
     `;
   }
 
@@ -568,11 +657,20 @@
   }
 
   function renderMeasTables() {
+    const lang = I.getLang();
     if ($("iMeasTable")) {
       const tb = $("iMeasTable").querySelector("tbody");
-      tb.innerHTML = MEAS_KEYS.map(([lbl, k, u]) =>
-        `<tr><td>${lbl}</td><td class="${k === "vpp" || k === "freq" ? "c1" : ""}">${lastMeas ? fmtMeasVal(lastMeas[k], u) : "---"}</td></tr>`
-      ).join("");
+      if (tb.children.length !== MEAS_KEYS.length || tb.dataset.lang !== lang) {
+        tb.dataset.lang = lang;
+        tb.innerHTML = MEAS_KEYS.map(([, k]) =>
+          `<tr><td>${t("m_" + k)}${hq("m_" + k)}</td><td class="${k === "vpp" || k === "freq" ? "c1" : ""}">---</td></tr>`
+        ).join("");
+      }
+      MEAS_KEYS.forEach(([, k, u], i) => {
+        const cell = tb.children[i].children[1];
+        const val = lastMeas ? fmtMeasVal(lastMeas[k], u) : "---";
+        if (cell.textContent !== val) cell.textContent = val;
+      });
     }
     renderStatsTable();
   }
@@ -580,13 +678,25 @@
   function renderStatsTable() {
     if (!$("statTable")) return;
     const tb = $("statTable").querySelector("tbody");
-    tb.innerHTML = MEAS_KEYS.map(([lbl, k, u]) => {
+    const lang = I.getLang();
+    if (tb.children.length !== MEAS_KEYS.length || tb.dataset.lang !== lang) {
+      tb.dataset.lang = lang;
+      tb.innerHTML = MEAS_KEYS.map(([, k]) =>
+        `<tr><td>${t("m_" + k)}${hq("m_" + k)}</td><td class="c1">---</td><td>—</td><td>—</td><td>—</td><td>—</td><td>0</td></tr>`
+      ).join("");
+    }
+    MEAS_KEYS.forEach(([, k, u], i) => {
+      const row = tb.children[i].children;
       const s = stats.get(k);
       const nowTxt = lastMeas ? fmtMeasVal(lastMeas[k], u) : "---";
-      if (!s) return `<tr><td>${lbl}</td><td>${nowTxt}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>0</td></tr>`;
-      return `<tr><td>${lbl}</td><td class="c1">${nowTxt}</td><td>${fmtMeasVal(s.mean, u)}</td>` +
-             `<td>${fmtMeasVal(s.min, u)}</td><td>${fmtMeasVal(s.max, u)}</td><td>${fmtMeasVal(s.sd, u)}</td><td>${s.n}</td></tr>`;
-    }).join("");
+      row[1].textContent = nowTxt;
+      row[1].className = s ? "c1" : "";
+      row[2].textContent = s ? fmtMeasVal(s.mean, u) : "—";
+      row[3].textContent = s ? fmtMeasVal(s.min, u) : "—";
+      row[4].textContent = s ? fmtMeasVal(s.max, u) : "—";
+      row[5].textContent = s ? fmtMeasVal(s.sd, u) : "—";
+      row[6].textContent = s ? String(s.n) : "0";
+    });
   }
 
   /* ---- Draggable markers & rulers ---- */
@@ -849,7 +959,10 @@
         pctx.restore();
         persistDirty = false;
       }
+      ctx.save();
+      ctx.globalAlpha = state.persist === 3 ? 0.55 : 0.78;
       ctx.drawImage(persistCanvas, 0, 0, w, h);
+      ctx.restore();
     }
 
     // Main CH1 waveform with phosphor glow
@@ -1093,33 +1206,33 @@
     const mEl = $("vMeta"), sEl = $("viewerSummary");
     if (mEl) {
       if (!viewer.volts) {
-        mEl.innerHTML = "Drop a DSO-510 <code>CAPxxxx.CSV</code>, downloaded capture CSV, or Logger CSV anywhere on the plot. Everything stays locally inside your browser.";
+        mEl.textContent = t("v_meta_empty");
       } else {
         const kb = viewer.size >= 1048576 ? `${(viewer.size / 1048576).toFixed(2)} MB` : `${(viewer.size / 1024).toFixed(1)} KB`;
         const extra = [
-          viewer.meta.coupling ? `Coupling: ${viewer.meta.coupling}` : "",
-          viewer.meta.probe ? `Probe: ${viewer.meta.probe}×` : "",
-          viewer.meta.trigger ? `Trigger: ${viewer.meta.trigger}` : ""
+          viewer.meta.coupling ? `${t("lbl_coupling")}: ${viewer.meta.coupling}` : "",
+          viewer.meta.probe ? `${t("lbl_probe")}: ${viewer.meta.probe}×` : "",
+          viewer.meta.trigger ? `${t("pane_trig")}: ${viewer.meta.trigger}` : ""
         ].filter(Boolean).join(" · ");
         mEl.innerHTML = `<strong>${viewer.name}</strong> (${kb})<br>${viewer.kind} · ${viewer.volts.length.toLocaleString()} pts${extra ? "<br>" + extra : ""}`;
       }
     }
     if (sEl) {
       if (!viewer.volts) {
-        sEl.innerHTML = `<span class="muted">No CSV loaded yet — click <strong>Open CSV File</strong> or drag a <code>.csv</code> file onto the chart above.</span>`;
+        sEl.innerHTML = `<span class="muted">${t("v_summary_empty")}</span>`;
       } else {
         const n = viewer.volts.length;
         const s0 = Math.floor(viewer.start * n);
         const s1 = Math.max(s0 + 1, Math.min(n - 1, Math.floor((viewer.start + viewer.frac) * n) - 1));
         sEl.innerHTML = `
-          <div><span class="muted">RATE</span><div class="cyan-c">${P.fmtSI(viewer.rateHz, "S/s", 3, true)}</div></div>
-          <div><span class="muted">SAMPLES</span><div>${n.toLocaleString()}</div></div>
-          <div><span class="muted">DURATION</span><div>${P.fmtSI(viewer.duration, "s", 3, true)}</div></div>
-          <div><span class="muted">MIN</span><div>${P.fmtSI(viewer.vmin, "V", 3)}</div></div>
-          <div><span class="muted">MAX</span><div>${P.fmtSI(viewer.vmax, "V", 3)}</div></div>
-          <div><span class="muted">MEAN</span><div class="c1">${P.fmtSI(viewer.vmean, "V", 3)}</div></div>
-          <div><span class="muted">GAPS</span><div class="${viewer.gaps.length ? "err-c" : "ok-c"}">${viewer.gaps.length}</div></div>
-          <div><span class="muted">SHOWN</span><div>${(s1 - s0 + 1).toLocaleString()} pts</div></div>
+          <div><span class="muted">${t("sum_rate")}</span><div class="cyan-c">${P.fmtSI(viewer.rateHz, "S/s", 3, true)}</div></div>
+          <div><span class="muted">${t("sum_samples")}</span><div>${n.toLocaleString()}</div></div>
+          <div><span class="muted">${t("sum_dur")}</span><div>${P.fmtSI(viewer.duration, "s", 3, true)}</div></div>
+          <div><span class="muted">${t("sum_min")}</span><div>${P.fmtSI(viewer.vmin, "V", 3)}</div></div>
+          <div><span class="muted">${t("sum_max")}</span><div>${P.fmtSI(viewer.vmax, "V", 3)}</div></div>
+          <div><span class="muted">${t("sum_mean")}</span><div class="c1">${P.fmtSI(viewer.vmean, "V", 3)}</div></div>
+          <div><span class="muted">${t("sum_gaps")}</span><div class="${viewer.gaps.length ? "err-c" : "ok-c"}">${viewer.gaps.length}</div></div>
+          <div><span class="muted">${t("sum_shown")}</span><div>${(s1 - s0 + 1).toLocaleString()} pts</div></div>
         `;
       }
     }
@@ -1185,10 +1298,10 @@
       ctx.fillStyle = cssVar("--dim");
       ctx.font = `14px system-ui, -apple-system, sans-serif`;
       ctx.textAlign = "center";
-      ctx.fillText("Drop a DSO-510 .csv file here — or click Open CSV File", w / 2, h / 2 - 6);
+      ctx.fillText(t("v_empty_main"), w / 2, h / 2 - 6);
       ctx.fillStyle = cssVar("--muted");
       ctx.font = `12px ${cssVar("--mono")}`;
-      ctx.fillText("Supports CAPxxxx.CSV, downloaded captures, and Logger logs (100% offline)", w / 2, h / 2 + 16);
+      ctx.fillText(t("v_empty_sub"), w / 2, h / 2 + 16);
       $("unitTL").textContent = "V";
       $("unitTR").textContent = "CSV VIEWER";
       drawViewerNav();
@@ -1258,8 +1371,8 @@
     if ($("vMeasTable")) {
       const tb = $("vMeasTable").querySelector("tbody");
       const vkeys = MEAS_KEYS.filter(([, k]) => k !== "vampl");
-      tb.innerHTML = vkeys.map(([lbl, k, u]) =>
-        `<tr><td>${lbl}</td><td class="${k === "vpp" || k === "freq" ? "c1" : ""}">${viewer.lastMeas ? fmtMeasVal(viewer.lastMeas[k], u) : "---"}</td></tr>`
+      tb.innerHTML = vkeys.map(([, k, u]) =>
+        `<tr><td>${t("m_" + k)}${hq("m_" + k)}</td><td class="${k === "vpp" || k === "freq" ? "c1" : ""}">${viewer.lastMeas ? fmtMeasVal(viewer.lastMeas[k], u) : "---"}</td></tr>`
       ).join("");
     }
     $("unitTL").textContent = `${P.fmtSI(mx, "V", 2)}`;
@@ -1405,9 +1518,9 @@
   function startDemo() {
     mode = "demo";
     $("connPill").className = "pill demo";
-    $("connText").textContent = "DEMO";
-    $("btnConnect").textContent = "Connect USB";
-    $("tkStatus").textContent = "Demo simulator · plug DSO-510 via USB-C and click Connect USB";
+    $("connText").textContent = t("conn_demo");
+    $("btnConnect").textContent = t("btn_connect");
+    $("tkStatus").textContent = t("tk_demo");
     clearInterval(demoTimer);
     demoTimer = setInterval(() => {
       if (logState.active && activeTab === "logger") {
@@ -1448,14 +1561,14 @@
           clearPersist();
           renderMeasTables();
           $("connPill").className = "pill live";
-          $("connText").textContent = "LIVE USB";
-          $("btnConnect").textContent = "Disconnect";
+          $("connText").textContent = t("conn_live");
+          $("btnConnect").textContent = t("btn_disconnect");
           toast(msg);
           showSafetyBanner(2000);
         } else {
           $("connPill").className = "pill demo";
-          $("connText").textContent = "DEMO";
-          $("btnConnect").textContent = "Connect USB";
+          $("connText").textContent = t("conn_demo");
+          $("btnConnect").textContent = t("btn_connect");
           if (st === "error") toast(msg, 3500);
           startDemo();
         }
@@ -1672,6 +1785,35 @@
       if (logState.csvLines.length > 3) D.downloadBlob(logState.csvLines.join("\n") + "\n", `dso510_log_${Date.now()}.csv`, "text/csv");
     });
 
+    // Helper toggle, Language selector, and floating '?' popover
+    $("btnHelper").addEventListener("click", () => setHelper(!helperOn));
+    $("selLang").addEventListener("change", (e) => applyLanguage(e.target.value));
+    document.addEventListener("mouseover", (e) => {
+      if (!helperOn || helperPinned) return;
+      const target = e.target.closest(".hq[data-help], .tab[data-help]");
+      if (!target) return;
+      const key = target.dataset.help;
+      const title = target.classList.contains("tab") ? (target.querySelector("[data-i18n]")?.textContent || "") : "";
+      showHelperPop(target, key, title);
+    });
+    document.addEventListener("mouseout", (e) => {
+      if (!helperOn || helperPinned) return;
+      if (e.target.closest(".hq[data-help], .tab[data-help]")) hideHelperPop(false);
+    });
+    document.addEventListener("click", (e) => {
+      const hBtn = e.target.closest(".hq[data-help]");
+      if (hBtn) {
+        e.stopPropagation();
+        const key = hBtn.dataset.help;
+        const pop = $("helperPop");
+        if (helperPinned && !pop.classList.contains("hidden") && pop.dataset.key === key) hideHelperPop(true);
+        else { helperPinned = true; pop.dataset.key = key; showHelperPop(hBtn, key, ""); }
+        return;
+      }
+      if (helperPinned) hideHelperPop(true);
+    });
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") hideHelperPop(true); });
+
     // Help modal & USB safety banner (stays open while hovered)
     $("btnHelp").addEventListener("click", () => $("modalHelp").classList.remove("hidden"));
     $("closeHelp").addEventListener("click", () => $("modalHelp").classList.add("hidden"));
@@ -1704,6 +1846,10 @@
 
   /* ---- Boot ---- */
   initSelectors();
+  if ($("selLang")) $("selLang").value = I.getLang();
+  I.setLang(I.getLang());
+  setHelper(helperOn);
+  refreshStaticI18n();
   renderInspector();
   initDrags();
   initEvents();
