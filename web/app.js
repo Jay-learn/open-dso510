@@ -22,6 +22,9 @@
   let reconnectTimer = null;
   let reconnectingNow = false;
   let userDisconnected = false;
+  let lastContTrigMode = 0; // last non-Single trigger mode (0=Auto, 1=Normal)
+  let saveToDsoToo = false;
+  try { saveToDsoToo = localStorage.getItem("dso510_save_dso") === "1"; } catch {}
   try { helperOn = localStorage.getItem("dso510_helper") === "1"; } catch {}
 
   /* ---- Application state ---- */
@@ -609,7 +612,13 @@
   }
   function setCoupling(dc) { if (!canMutate()) return; state.couplingDc = !!dc; sendCmd(`CPL ${dc ? 1 : 0}`); syncUI(); }
   function setProbe(x10) { if (!canMutate()) return; state.probeX10 = !!x10; sendCmd(`PROBE ${x10 ? 1 : 0}`); syncUI(); drawAll(); }
-  function setTrigMode(m) { if (!canMutate()) return; state.trigMode = m; sendCmd(`TMODE ${m}`); syncUI(); }
+  function setTrigMode(m) {
+    if (!canMutate()) return;
+    if (m === 0 || m === 1) lastContTrigMode = m;
+    state.trigMode = m;
+    sendCmd(`TMODE ${m}`);
+    syncUI();
+  }
   function setEdge(e) { if (!canMutate()) return; state.edge = e ? 1 : 0; sendCmd(`EDGE ${state.edge}`); syncUI(); }
   function setTrigLevel(c) { if (!canMutate()) return; c = Math.max(0, Math.min(255, Math.round(c))); state.trigLevel = c; sendCmd(`TLVL ${c}`); syncUI(); drawAll(); }
   function setTrigPos(p) { if (!canMutate()) return; p = Math.max(0, Math.min(299, Math.round(p))); state.trigPos = p; sendCmd(`TPOS ${p}`); syncUI(); drawAll(); }
@@ -1484,7 +1493,12 @@
     }
 
     if (!frozen) {
-      updateStateChip();
+      if (f.meta.trigMode === 2 && f.meta.triggered && state.run) {
+        state.run = false;
+        syncUI();
+      } else {
+        updateStateChip();
+      }
       syncDefaultViewport(f);
       if (state.persist > 0) persistDirty = true;
       lastMeas = D.computeMeasurements(f.samples, f.meta);
@@ -1517,6 +1531,7 @@
         persist: s.persist !== undefined ? s.persist : state.persist,
         gen: s.gen
       });
+      if (s.trigMode === 0 || s.trigMode === 1) lastContTrigMode = s.trigMode;
       syncUI();
     } else if (pkt.type === "frame") {
       handleFrame(pkt);
@@ -1841,8 +1856,14 @@
     });
 
     // Bottom strip
-    $("btnRunStop").addEventListener("click", () => setRun(!state.run));
-    $("btnSingle").addEventListener("click", () => { setTrigMode(2); setRun(true); });
+    $("btnRunStop").addEventListener("click", () => {
+      if (!state.run && state.trigMode === 2) { setTrigMode(lastContTrigMode); setRun(true); return; }
+      setRun(!state.run);
+    });
+    $("btnSingle").addEventListener("click", () => {
+      if (state.trigMode !== 2) lastContTrigMode = state.trigMode;
+      setTrigMode(2); setRun(true);
+    });
     $("btnAutoset").addEventListener("click", () => {
       if (mode === "live") { if (!canMutate()) return; sendCmd("AUTOSET"); toast("Autoset running..."); }
       else {
@@ -1850,7 +1871,24 @@
         toast("Demo: Autoset complete");
       }
     });
-    $("btnSaveFlash").addEventListener("click", () => triggerScopeSave("SAVE"));
+    if ($("chkSaveDso")) {
+      $("chkSaveDso").checked = saveToDsoToo;
+      $("chkSaveDso").addEventListener("change", (e) => {
+        saveToDsoToo = !!e.target.checked;
+        try { localStorage.setItem("dso510_save_dso", saveToDsoToo ? "1" : "0"); } catch {}
+      });
+    }
+    $("btnSaveFlash").addEventListener("click", () => {
+      const f = heldFrame || currentFrame;
+      if (f) D.downloadBlob(D.buildFrameCsv(f), `dso510_capture_${Date.now()}.csv`, "text/csv");
+      if (saveToDsoToo && mode === "live") {
+        triggerScopeSave("SAVE");
+      } else if (f) {
+        toast(saveToDsoToo ? "CSV downloaded (connect USB to also save on DSO)" : "CSV downloaded to PC");
+      } else {
+        toast("No waveform captured yet");
+      }
+    });
     $("btnTdivM").addEventListener("click", () => setTdiv(state.tdiv - 1));
     $("btnTdivP").addEventListener("click", () => setTdiv(state.tdiv + 1));
     $("selTdiv").addEventListener("change", (e) => setTdiv(+e.target.value));
@@ -1974,8 +2012,15 @@
         if (map[e.key]) { e.preventDefault(); switchTab(map[e.key]); }
         return;
       }
-      if (e.code === "Space") { e.preventDefault(); setRun(!state.run); }
-      else if (e.key === "s" || e.key === "S") { setTrigMode(2); setRun(true); }
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (!state.run && state.trigMode === 2) { setTrigMode(lastContTrigMode); setRun(true); }
+        else setRun(!state.run);
+      }
+      else if (e.key === "s" || e.key === "S") {
+        if (state.trigMode !== 2) lastContTrigMode = state.trigMode;
+        setTrigMode(2); setRun(true);
+      }
       else if (e.key === "e" || e.key === "E") setEdge(state.edge ^ 1);
       else if (e.key === "a" || e.key === "A") setTrigMode((state.trigMode + 1) % 3);
       else if (e.key === "c" || e.key === "C") $("btnCursors").click();

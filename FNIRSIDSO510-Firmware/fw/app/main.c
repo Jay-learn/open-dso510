@@ -185,7 +185,8 @@ static void process_capture(void) {
     shown_meta.triggered = t >= 0;
     shown_meta.offset_pwm = fe_pwm;
     rec = (rec == recbuf[0]) ? recbuf[1] : recbuf[0];
-    if (st.trig_mode == TRIG_SINGLE) { st.run = 0; draw_bars(); }
+    int single_stopped = 0;
+    if (st.trig_mode == TRIG_SINGLE) { st.run = 0; single_stopped = 1; draw_bars(); }
     render_spans(shown, shown_n, start, ((sps << 8) + PLOT_W / 2) / PLOT_W, spans, PLOT_W);
     ui_draw_trace(spans);
     meas_t raw;
@@ -194,6 +195,7 @@ static void process_capture(void) {
     have_trace = 1; trace_vdiv = st.vdiv; trace_x10 = st.probe_x10; trace_off = st.offset;
     ui_draw_meas(&st, &last_meas);
     stream_frame(shown, shown_n, &shown_meta);
+    if (single_stopped) stream_state();                /* sync run=0 (STOP) to Web Serial UI */
 }
 
 static void minmax(int *mn, int *mx) {
