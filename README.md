@@ -8,7 +8,8 @@ This repo gives the **FNIRSI DSO-510** pocket oscilloscope three big upgrades:
 3. A **simple helper script** to put this scope firmware *and* **`APRE-510`** (the serial/wire identifier) onto the same DSO-510, so you can pick which one to start when you turn it on.
 
 **Try the web app right now (no scope needed):** https://jay-learn.github.io/open-dso510/  
-*(It opens with a built-in demo waveform. Plug your DSO-510 in with a USB-C data cable and click **Connect USB** to control the real device.)*
+**Download prebuilt scope firmware (MIT-only `.bin`):** https://github.com/Jay-learn/open-dso510/releases/latest  
+*(The web app opens with a built-in demo waveform. Plug your DSO-510 in with a USB-C data cable and click **Connect USB** to control the real device.)*
 
 ---
 
@@ -25,7 +26,17 @@ Want the exact file-by-file breakdown? Read **[CREDITS.md](CREDITS.md)**.
 
 ---
 
-## What It Looks Like (Rendered Directly from the Real Firmware Code)
+## Web App Screenshots
+
+Click either screenshot to open the live browser app: **[jay-learn.github.io/open-dso510](https://jay-learn.github.io/open-dso510/)**.
+
+| Live USB Capture (`5 kHz` Sine, `Helper` `?` Hints ON) | `Single`-Shot Capture (`Stopped` Sync, `DSO` CSV Option) |
+|---|---|
+| [![Live USB Scope View](docs/web_scope_live.png)](https://jay-learn.github.io/open-dso510/) | [![Single-Shot Scope View](docs/web_scope_single.png)](https://jay-learn.github.io/open-dso510/) |
+
+---
+
+## On-Device Screen (Rendered Directly from the Real Firmware Code)
 
 | Sine Wave (`500 µs/div`) | Fast Capture (`48 MS/s`, `2 µs/div`) | USB Logger Screen |
 |---|---|---|
@@ -47,11 +58,18 @@ Want the exact file-by-file breakdown? Read **[CREDITS.md](CREDITS.md)**.
   - Real on-device **Persistence** (`Off` / `500 ms` / `1 s` / `Inf`) inside **`SETTINGS`** to catch moving or jittery signals.
   - Flicker-free **`SETTINGS`** and **`SIGNAL GENERATOR`** menus (only changed rows redraw), and **`Duty`** is locked/greyed out unless **`Square`** is selected.
   - Bottom bar clearly shows what the **Wheel (`◄►`)** and **`▲ / ▼`** buttons change right now — no guessing!
-- **Control the scope from your browser (`web/`)**
+- **Control the scope from your browser (`web/` — [Open Live Web App ↗](https://jay-learn.github.io/open-dso510/))**
   - No install or build step needed — opens directly in **Chrome or Edge** (desktop).
-  - Change time scale, voltage scale, `AC/DC`, `1×/10×`, trigger, `Run/Stop`, `Single`, `Autoset`, `Auto-Zero`, `Save CSV`, and the built-in signal generator live over USB.
+  - Change time scale, voltage scale, `AC/DC`, `1×/10×`, trigger, `Run/Stop`, `Single`, `Autoset`, `Auto-Zero`, `Save CSV`, and the built-in signal generator live over USB (including **`Offset / DC`** and **`Duty (Sq)`** right on the `SCOPE` tab, with `Duty` locked unless `Square` is selected).
+  - Live **`Offset` voltage readout + `↺` reset button** inside `VERTICAL (CH1)`.
+  - **2-way synced Persistence** (`Off` / `500 ms` / `1 s` / `Inf` + **`Clr`** button) matched between the DSO-510 and the browser.
+  - Proper **`Single`-shot sync**: stops cleanly to red **`Stopped` / `Run`** in both the firmware and browser; repeat **`Single`** grabs one fresh shot, and clicking **`Run`** (or pressing `Space`) resumes `Auto` or `Normal`.
+  - **Direct `Save CSV` download + `DSO` checkbox**: saves `.csv` straight to your PC Downloads folder with zero USB disconnect. Tick **`DSO`** to *also* save `CAPxxxx.CSV` to the scope's internal drive (the browser **auto-reconnects** in ~2–3 seconds!).
+  - **`Remote Hardware Keys`** (collapsed by default): mirrors physical scope buttons — **double-click `MODE`** opens/closes Settings, and **double-click `RUN`** saves a CSV to DSO flash.
+  - **Interactive `Helper` (`?`) button** in the top bar for plain-English popovers on tabs, panels, trigger controls, and all 12 measurements.
+  - **5 languages**: `English`, `中文` (Mandarin Chinese), `日本語` (Japanese), `Español` (Spanish), and `Français` (French).
   - Includes **6 tabs**: `SCOPE`, `FFT` (frequency spectrum), `MEASURE` (12 live readings + averages + draggable cursors), `GEN` (9 waveforms with preview), `LOGGER` (continuous recording up to `500 kS/s`), and `VIEWER` (open and inspect saved `.csv` captures or Logger recordings offline with zoom, pan, cursors, and gap markers).
-  - Comes with **3 color themes**: `Flint Night`, `Leaf Night`, and `High Contrast`.
+  - Comes with **3 color themes**: `Flint Night`, `Leaf Night`, and `High Contrast`, a **2-second USB ground-isolation safety banner** (hover to keep reading), and a quick **`APRE-510 ↗`** link to `zeromem0`'s web app.
   - Still works with the original Python viewer (`scope_live.py` / `dsoproto.py`).
   - *For safety, the PC cannot turn the scope's power off.*
 - **Small reliability fixes**
@@ -79,8 +97,10 @@ Open **https://jay-learn.github.io/open-dso510/** in Chrome or Edge.
 - Without a scope plugged in, it runs in **Demo Mode**.
 - With a scope running this firmware, click **`Connect USB`** and pick the scope's serial port.
 
-### Option B: Build the Scope Firmware Yourself
-You'll need `arm-none-eabi-gcc`, a regular C compiler (`gcc`), GNU `make`, and Python 3 (plus `pillow` if you want to render simulator pictures).
+### Option B: Download Prebuilt Firmware or Build It Yourself
+For the scope-only MIT binary, download `APP_DSO-510_app.bin` directly from **[Releases](https://github.com/Jay-learn/open-dso510/releases/latest)**.
+
+To build it yourself, you'll need `arm-none-eabi-gcc`, a regular C compiler (`gcc`), GNU `make`, and Python 3 (plus `pillow` if you want to render simulator pictures).
 
 ```sh
 make -C FNIRSIDSO510-Firmware/tests   # run unit tests
@@ -97,7 +117,7 @@ make -C FNIRSIDSO510-Firmware/fw      # builds fw/build/APP_DSO-510_app.bin
      path\to\APRE-510_v0.49.bin `
      --vector-hook --out APP_DSO-510_dualboot_openosc.bin
    ```
-   *(The scope app must stay under 508 KB to fit before `0x08086000` — right now it's only ~60 KB, with ~448 KB to spare.)*
+   *(The scope app must stay under 508 KB to fit before `0x08086000` — right now it's only ~62 KB, with ~446 KB to spare.)*
 3. On Windows, if you have `apre-510/` cloned in the same folder, you can use the one-click script:
    ```powershell
    .\build_dualboot.ps1 -Sim -Tests   # test, render previews, build, and bundle
@@ -111,6 +131,8 @@ make -C FNIRSIDSO510-Firmware/fw      # builds fw/build/APP_DSO-510_app.bin
 4. **If it ever freezes during an update:** Push a paperclip into the **Reset hole** on the left side, hold **`OK` + `Power`** again, and copy your backup `.bin` (or stock FNIRSI `V2.0.5`) to go right back. Neither firmware touches the update bootloader or your factory calibration memory.
 
 > **Tip for clearing `"No factory cal"`:** Unplug USB, switch your probe to `1×`, touch the probe tip to its ground clip, **long-press `AUTO`** until it says `ZERO done`, then **long-press `Power`** to save it.
+
+> **Note about folders on the DSO-510 USB drive:** This custom firmware only writes **`CSV\CAPxxxx.CSV`** (waveform captures) and **`DSO510.CFG`** (settings + Auto-Zero calibration). If you see empty **`Screenshot file\`** and **`LOGO\`** folders, those are harmless leftovers from the original factory FNIRSI firmware (which saved `.bmp` screenshots instead of `.csv` data). To save a picture on PC, use **Export → Download PNG Plot** in the web app.
 
 ---
 
