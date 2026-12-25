@@ -14,7 +14,7 @@
   const UI = {
     en: {
       tab_scope: "SCOPE", tab_fft: "FFT", tab_measure: "MEASURE", tab_gen: "GEN", tab_logger: "LOGGER", tab_viewer: "VIEWER",
-      conn_demo: "DEMO", conn_live: "LIVE USB", btn_connect: "Connect USB", btn_disconnect: "Disconnect",
+      conn_demo: "DEMO", conn_live: "LIVE USB", conn_reconn: "RECONNECTING", btn_connect: "Connect USB", btn_disconnect: "Disconnect",
       btn_helper: "Helper", btn_export: "Export",
       st_frozen: "Frozen", st_stopped: "Stopped", st_trig: "Running · triggered", st_norm: "Armed · normal", st_single: "Armed · single", st_auto: "Running · auto",
       btn_centre: "Centre", btn_cursors: "Cursors", btn_freeze: "Freeze", btn_reset_zoom: "Reset zoom", btn_clr: "Clr",
@@ -45,7 +45,7 @@
       th_har: "Har", th_freq: "Freq", th_level: "Level", th_rel: "Rel",
       th_metric: "Metric", th_now: "Now", th_mean: "Mean", th_min: "Min", th_max: "Max",
       lp_time: "TIME TRACE", lp_stats: "STATISTICS (ALL 12 MEASUREMENTS)", lp_logger: "CONTINUOUS STREAM LOGGER", lp_viewer: "CSV RECORDING SUMMARY",
-      hw_note: "Mirrors DSO-510 buttons. Single-click MODE cycles controls; double-click MODE opens/closes Settings. Power is blocked over USB for safety.",
+      hw_note: "Mirrors DSO-510 buttons. Single-click MODE cycles controls; double-click MODE opens/closes Settings. Double-click RUN saves CSV to flash. Power is blocked over USB for safety.",
       gen_note: "Output appears on the top-edge DDS MCX jack (0.0–3.1 V max). Runs concurrently with scope captures.",
       log_note: "Streams continuously from the DSO-510 over USB CDC (requires live USB; demo mode simulates data).",
       v_meta_empty: "Drop a DSO-510 CAPxxxx.CSV, downloaded capture CSV, or Logger CSV anywhere on the plot. Everything stays inside your browser.",
@@ -70,7 +70,7 @@
 
     zh: {
       tab_scope: "示波器", tab_fft: "频谱 FFT", tab_measure: "测量统计", tab_gen: "信号源", tab_logger: "记录仪", tab_viewer: "CSV查看",
-      conn_demo: "演示", conn_live: "USB 已连接", btn_connect: "连接 USB", btn_disconnect: "断开 USB",
+      conn_demo: "演示", conn_live: "USB 已连接", conn_reconn: "正在重连", btn_connect: "连接 USB", btn_disconnect: "断开 USB",
       btn_helper: "提示", btn_export: "导出",
       st_frozen: "已冻结", st_stopped: "已停止", st_trig: "运行中 · 已触发", st_norm: "等待触发 · 普通", st_single: "等待触发 · 单次", st_auto: "运行中 · 自动",
       btn_centre: "居中", btn_cursors: "光标", btn_freeze: "冻结", btn_reset_zoom: "重置缩放", btn_clr: "清除",
@@ -101,7 +101,7 @@
       th_har: "谐波", th_freq: "频率", th_level: "电平", th_rel: "相对值",
       th_metric: "项目", th_now: "当前", th_mean: "平均", th_min: "最小", th_max: "最大",
       lp_time: "时域波形", lp_stats: "统计表（全部 12 项参数）", lp_logger: "USB 连续流记录", lp_viewer: "CSV 文件摘要",
-      hw_note: "远程模拟 DSO-510 按键。单击 MODE 切换控制项；双击 MODE 打开/关闭设置菜单。为安全起见，USB 端禁止关机键。",
+      hw_note: "远程模拟 DSO-510 按键。单击 MODE 切换控制项；双击 MODE 打开/关闭设置菜单；双击 RUN 保存 CSV 到闪存。为安全起见，USB 端禁止关机键。",
       gen_note: "信号从顶部 DDS MCX 接口输出（0.0–3.1 V），可与示波器采集同时运行。",
       log_note: "通过 USB CDC 连续传回数据（需连接实机；演示模式为模拟数据）。",
       v_meta_empty: "将 DSO-510 的 CAPxxxx.CSV、抓波 CSV 或记录仪 CSV 拖到波形区域即可打开，所有数据仅在本地浏览器处理。",
@@ -126,7 +126,7 @@
 
     ja: {
       tab_scope: "波形表示", tab_fft: "FFT 解析", tab_measure: "自動測定", tab_gen: "信号発生器", tab_logger: "ロガー", tab_viewer: "CSV表示",
-      conn_demo: "デモ", conn_live: "USB 接続中", btn_connect: "USB 接続", btn_disconnect: "切断",
+      conn_demo: "デモ", conn_live: "USB 接続中", conn_reconn: "再接続中", btn_connect: "USB 接続", btn_disconnect: "切断",
       btn_helper: "ヒント", btn_export: "書き出し",
       st_frozen: "表示固定", st_stopped: "停止中", st_trig: "実行中 · トリガ済", st_norm: "待機 · ノーマル", st_single: "待機 · シングル", st_auto: "実行中 · オート",
       btn_centre: "中央", btn_cursors: "カーソル", btn_freeze: "一時停止", btn_reset_zoom: "ズーム解除", btn_clr: "消去",
@@ -157,7 +157,7 @@
       th_har: "次数", th_freq: "周波数", th_level: "レベル", th_rel: "相対値",
       th_metric: "項目", th_now: "現在値", th_mean: "平均", th_min: "最小", th_max: "最大",
       lp_time: "時間波形", lp_stats: "統計一覧（全 12 項目）", lp_logger: "USB 連続ストリーム", lp_viewer: "CSV 記録サマリー",
-      hw_note: "DSO-510 本体のボタンを操作します。MODE 単押しで切替、ダブルクリックで設定メニューを開閉します。安全のため電源ボタンは無効です。",
+      hw_note: "DSO-510 本体のボタンを操作します。MODE 単押しで切替、ダブルクリックで設定メニュー開閉、RUN ダブルクリックで CSV を本体保存します。安全のため電源ボタンは無効です。",
       gen_note: "本体上部の DDS MCX 端子から出力されます（0.0–3.1 V）。オシロ測定と同時に使えます。",
       log_note: "USB CDC で連続記録します（実機接続が必要。デモ時は模擬波形）。",
       v_meta_empty: "DSO-510 の CAPxxxx.CSV、保存波形、ロガー CSV をここへドロップ。データはブラウザ内だけで処理されます。",
@@ -182,7 +182,7 @@
 
     es: {
       tab_scope: "OSCIL.", tab_fft: "FFT", tab_measure: "MEDIR", tab_gen: "GEN", tab_logger: "REGISTRO", tab_viewer: "VISOR",
-      conn_demo: "DEMO", conn_live: "USB VIVO", btn_connect: "Conectar USB", btn_disconnect: "Desconectar",
+      conn_demo: "DEMO", conn_live: "USB VIVO", conn_reconn: "RECONECTANDO", btn_connect: "Conectar USB", btn_disconnect: "Desconectar",
       btn_helper: "Ayuda", btn_export: "Exportar",
       st_frozen: "Congelado", st_stopped: "Detenido", st_trig: "Activo · disparado", st_norm: "Armado · normal", st_single: "Armado · único", st_auto: "Activo · auto",
       btn_centre: "Centrar", btn_cursors: "Cursores", btn_freeze: "Congelar", btn_reset_zoom: "Sin zoom", btn_clr: "Borrar",
@@ -213,7 +213,7 @@
       th_har: "Arm", th_freq: "Frec", th_level: "Nivel", th_rel: "Rel",
       th_metric: "Métrica", th_now: "Actual", th_mean: "Media", th_min: "Mín", th_max: "Máx",
       lp_time: "TRAZA TEMPORAL", lp_stats: "ESTADÍSTICAS (12 MEDICIONES)", lp_logger: "REGISTRO CONTINUO USB", lp_viewer: "RESUMEN CSV",
-      hw_note: "Replica los botones del DSO-510. Un clic en MODE cambia el control; doble clic abre/cierra Ajustes. Encendido bloqueado por seguridad.",
+      hw_note: "Replica los botones del DSO-510. Un clic en MODE cambia el control; doble clic abre/cierra Ajustes; doble clic en RUN guarda CSV en flash. Encendido bloqueado por seguridad.",
       gen_note: "La salida sale por el conector MCX DDS superior (0.0–3.1 V máx.). Funciona a la vez que la captura.",
       log_note: "Transmisión continua por USB CDC (requiere equipo real; en demo simula datos).",
       v_meta_empty: "Arrastra un CAPxxxx.CSV, captura o registro del DSO-510 al gráfico. Todo queda localmente en tu navegador.",
@@ -238,7 +238,7 @@
 
     fr: {
       tab_scope: "OSCILLO", tab_fft: "FFT", tab_measure: "MESURES", tab_gen: "GÉNÉ", tab_logger: "ENREG.", tab_viewer: "LECTEUR",
-      conn_demo: "DÉMO", conn_live: "USB ACTIF", btn_connect: "Connecter USB", btn_disconnect: "Déconnecter",
+      conn_demo: "DÉMO", conn_live: "USB ACTIF", conn_reconn: "RECONNEXION", btn_connect: "Connecter USB", btn_disconnect: "Déconnecter",
       btn_helper: "Aide", btn_export: "Exporter",
       st_frozen: "Figé", st_stopped: "Arrêté", st_trig: "Actif · déclenché", st_norm: "Armé · normal", st_single: "Armé · unique", st_auto: "Actif · auto",
       btn_centre: "Centrer", btn_cursors: "Curseurs", btn_freeze: "Figer", btn_reset_zoom: "Réinit. zoom", btn_clr: "Eff.",
@@ -269,7 +269,7 @@
       th_har: "Har", th_freq: "Fréq", th_level: "Niveau", th_rel: "Rel",
       th_metric: "Mesure", th_now: "Actuel", th_mean: "Moy.", th_min: "Min", th_max: "Max",
       lp_time: "TRACE TEMPORELLE", lp_stats: "STATISTIQUES (12 MESURES)", lp_logger: "FLUX CONTINU USB", lp_viewer: "RÉSUMÉ CSV",
-      hw_note: "Reproduit les boutons du DSO-510. Clic simple sur MODE change le mode ; double-clic ouvre/ferme Réglages. Bouton marche/arrêt bloqué par sécurité.",
+      hw_note: "Reproduit les boutons du DSO-510. Clic simple sur MODE change le mode ; double-clic ouvre/ferme Réglages ; double-clic sur RUN sauvegarde le CSV sur flash. Marche/arrêt bloqué par sécurité.",
       gen_note: "Sortie sur le connecteur MCX DDS en haut (0,0–3,1 V max). Actif en même temps que la mesure.",
       log_note: "Flux continu en USB CDC (appareil réel requis ; données simulées en démo).",
       v_meta_empty: "Déposez un CAPxxxx.CSV, une capture ou un log DSO-510 sur le graphique. Tout reste local dans votre navigateur.",

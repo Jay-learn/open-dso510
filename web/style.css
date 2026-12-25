@@ -148,6 +148,7 @@ input[type="range"] {
   -webkit-appearance: none; appearance: none; flex: 1; height: 18px;
   background: transparent; cursor: pointer;
 }
+input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 input[type="range"]::-webkit-slider-runnable-track {
   height: 4px; border-radius: 2px; background: var(--btn-edge);
 }

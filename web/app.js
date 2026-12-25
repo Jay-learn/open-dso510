@@ -16,6 +16,12 @@
   let helperOn = false;
   let helperPinned = false;
   let modeClickTimer = null;
+  let runClickTimer = null;
+  let autoReconnectUntil = 0;
+  let saveArmedAt = 0;
+  let reconnectTimer = null;
+  let reconnectingNow = false;
+  let userDisconnected = false;
   try { helperOn = localStorage.getItem("dso510_helper") === "1"; } catch {}
 
   /* ---- Application state ---- */
@@ -169,8 +175,8 @@
     if (sp) Array.from(sp.options).forEach((o, i) => { o.textContent = t(`pers_${i}`); });
     const tm = $("selTrigMode");
     if (tm) Array.from(tm.options).forEach((o, i) => { o.textContent = trigName(i); });
-    $("connText").textContent = mode === "live" ? t("conn_live") : t("conn_demo");
-    $("btnConnect").textContent = mode === "live" ? t("btn_disconnect") : t("btn_connect");
+    $("connText").textContent = mode === "live" ? t("conn_live") : (mode === "reconnecting" ? t("conn_reconn") : t("conn_demo"));
+    $("btnConnect").textContent = (mode === "live" || mode === "reconnecting") ? t("btn_disconnect") : t("btn_connect");
     if (mode === "demo") $("tkStatus").textContent = t("tk_demo");
   }
 
@@ -299,6 +305,8 @@
         <div class="row"><label for="iGenWave">${t("lbl_wave")}</label><select id="iGenWave">${P.WAVE_NAMES.map((_, i) => `<option value="${i}">${waveName(i)}</option>`).join("")}</select></div>
         <div class="row"><label for="iGenFreq">${t("lbl_freq_hz")}</label><input id="iGenFreq" type="number" min="1" max="50000" step="1" style="width:94px" /></div>
         <div class="row"><label for="iGenAmp">${t("lbl_amp_vpp")}</label><input id="iGenAmp" type="number" min="0.1" max="3.0" step="0.1" /></div>
+        <div class="row"><label for="iGenOff">${t("lbl_off_dc")}</label><input id="iGenOff" type="range" min="0" max="31" /><span id="iGenOffV" class="mono" style="min-width:44px;text-align:right"></span></div>
+        <div class="row"><label for="iGenDuty" id="iGenDutyLbl">${t("lbl_duty_sq")}</label><input id="iGenDuty" type="range" min="1" max="99" /><span id="iGenDutyV" class="mono" style="min-width:56px;text-align:right"></span></div>
       `, false));
       insp.appendChild(makePane("keys", t("pane_keys"), "DSO-510", `
         <div class="hw-keys">
@@ -309,7 +317,7 @@
           <button data-hwk="8">◄</button>
           <button data-hwk="7">OK</button>
           <button data-hwk="6">►</button>
-          <button data-hwk="1">RUN</button>
+          <button data-hwk="1" title="Single-click: Run/Stop · Double-click: Save CSV to scope flash">RUN</button>
         </div>
         <div class="hw-note">${t("hw_note")}</div>
       `, true));
@@ -363,7 +371,7 @@
         </div></div>
         <div class="row"><label for="gAmp">${t("lbl_amp")}</label><input id="gAmp" type="range" min="1" max="30" /><span id="gAmpV" class="mono" style="width:52px;text-align:right"></span></div>
         <div class="row"><label for="gOff">${t("lbl_off_dc")}</label><input id="gOff" type="range" min="0" max="31" /><span id="gOffV" class="mono" style="width:52px;text-align:right"></span></div>
-        <div class="row"><label for="gDuty">${t("lbl_duty_sq")}</label><input id="gDuty" type="range" min="1" max="99" /><span id="gDutyV" class="mono" style="width:44px;text-align:right"></span></div>
+        <div class="row"><label for="gDuty" id="gDutyLbl">${t("lbl_duty_sq")}</label><input id="gDuty" type="range" min="1" max="99" /><span id="gDutyV" class="mono" style="min-width:56px;text-align:right"></span></div>
         <div class="hw-note">${t("gen_note")}</div>
       `));
       bindGenInspector();
@@ -444,8 +452,26 @@
     $("iGenWave").addEventListener("change", (e) => setGen({ wave: +e.target.value }));
     $("iGenFreq").addEventListener("change", (e) => setGen({ freqHz: Math.max(1, Math.min(50000, Math.round(+e.target.value || 1000))) }));
     $("iGenAmp").addEventListener("change", (e) => setGen({ ampDv: Math.max(1, Math.min(30, Math.round((+e.target.value || 1) * 10))) }));
+    $("iGenOff").addEventListener("input", (e) => setGen(state.gen.wave === 4 ? { dcDv: +e.target.value } : { offsetDv: +e.target.value }));
+    $("iGenDuty").addEventListener("input", (e) => { if (state.gen.wave === 1) setGen({ dutyPct: +e.target.value }); });
     document.querySelectorAll("[data-hwk]").forEach(btn => {
       const k = +btn.dataset.hwk;
+      if (k === 1) {
+        /* RUN: single-click Run/Stop (KEY 1); double-click saves CSV to flash (KEY 1 | 0x80 = 129). */
+        btn.addEventListener("click", () => {
+          clearTimeout(runClickTimer);
+          runClickTimer = setTimeout(() => {
+            if (mode === "live") { if (!canMutate()) return; sendCmd("KEY 1"); }
+            else setRun(!state.run);
+          }, 260);
+        });
+        btn.addEventListener("dblclick", (e) => {
+          e.preventDefault();
+          clearTimeout(runClickTimer);
+          triggerScopeSave("KEY 129");
+        });
+        return;
+      }
       if (k === 4) {
         /* MODE: single-click cycles controls (KEY 4); double-click opens/closes Settings (KEY 4 | 0x80 = 132). */
         btn.addEventListener("click", () => {
@@ -476,7 +502,7 @@
     $("gFreq").addEventListener("change", (e) => setGen({ freqHz: Math.max(1, Math.min(50000, Math.round(+e.target.value || 1000))) }));
     $("gAmp").addEventListener("input", (e) => setGen({ ampDv: +e.target.value }));
     $("gOff").addEventListener("input", (e) => setGen(state.gen.wave === 4 ? { dcDv: +e.target.value } : { offsetDv: +e.target.value }));
-    $("gDuty").addEventListener("input", (e) => setGen({ dutyPct: +e.target.value }));
+    $("gDuty").addEventListener("input", (e) => { if (state.gen.wave === 1) setGen({ dutyPct: +e.target.value }); });
     document.querySelectorAll("[data-gf]").forEach(b => b.addEventListener("click", () => setGen({ freqHz: +b.dataset.gf })));
   }
 
@@ -512,6 +538,17 @@
       $("iGenWave").value = String(state.gen.wave);
       if (document.activeElement !== $("iGenFreq")) $("iGenFreq").value = String(state.gen.freqHz);
       if (document.activeElement !== $("iGenAmp")) $("iGenAmp").value = (state.gen.ampDv / 10).toFixed(1);
+      if ($("iGenOff")) {
+        const iov = state.gen.wave === 4 ? state.gen.dcDv : state.gen.offsetDv;
+        $("iGenOff").value = String(iov);
+        $("iGenOffV").textContent = (iov / 10).toFixed(1) + " V";
+        const isSq = state.gen.wave === 1;
+        $("iGenDuty").value = String(state.gen.dutyPct);
+        $("iGenDuty").disabled = !isSq;
+        $("iGenDutyLbl").style.opacity = isSq ? "1" : "0.45";
+        $("iGenDutyV").style.opacity = isSq ? "1" : "0.5";
+        $("iGenDutyV").textContent = isSq ? `${state.gen.dutyPct}%` : `${state.gen.dutyPct}% (Sq)`;
+      }
     }
     if ($("gOn")) {
       $("gOn").textContent = state.gen.on ? t("btn_on") : t("btn_off");
@@ -523,9 +560,12 @@
       const ov = state.gen.wave === 4 ? state.gen.dcDv : state.gen.offsetDv;
       $("gOff").value = String(ov);
       $("gOffV").textContent = (ov / 10).toFixed(1) + " V";
+      const isSq = state.gen.wave === 1;
       $("gDuty").value = String(state.gen.dutyPct);
-      $("gDuty").disabled = state.gen.wave !== 1;
-      $("gDutyV").textContent = state.gen.dutyPct + "%";
+      $("gDuty").disabled = !isSq;
+      if ($("gDutyLbl")) $("gDutyLbl").style.opacity = isSq ? "1" : "0.45";
+      $("gDutyV").style.opacity = isSq ? "1" : "0.5";
+      $("gDutyV").textContent = isSq ? `${state.gen.dutyPct}%` : `${state.gen.dutyPct}% (Sq)`;
       drawGenPreview();
     }
   }
@@ -1480,6 +1520,10 @@
       syncUI();
     } else if (pkt.type === "frame") {
       handleFrame(pkt);
+      if (autoReconnectUntil && mode === "live" && Date.now() - saveArmedAt > 3000) {
+        autoReconnectUntil = 0;
+        saveArmedAt = 0;
+      }
     } else if (pkt.type === "logmeta") {
       logState.meta = pkt.meta;
     } else if (pkt.type === "log") {
@@ -1550,20 +1594,76 @@
 
   function stopDemo() { clearInterval(demoTimer); demoTimer = null; }
 
-  /* ---- Connect / Disconnect Web Serial ---- */
-  async function toggleConnect() {
-    if (mode === "live" && serialLink) {
-      await serialLink.disconnect();
-      serialLink = null;
+  /* ---- Save CSV on scope flash + seamless Web Serial auto-reconnect ---- */
+  function cancelAutoReconnect() {
+    autoReconnectUntil = 0;
+    saveArmedAt = 0;
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    reconnectingNow = false;
+  }
+
+  function triggerScopeSave(cmd = "SAVE") {
+    if (mode === "live") {
+      if (!canMutate()) return;
+      userDisconnected = false;
+      saveArmedAt = Date.now();
+      autoReconnectUntil = Date.now() + 12000;
+      sendCmd(cmd);
+      toast("Saving CAPxxxx.CSV to scope flash — USB will auto-reconnect...", 4500);
+      return;
+    }
+    if (mode === "reconnecting") {
+      toast("Still reconnecting after CSV save...", 2000);
+      return;
+    }
+    if (cmd === "SAVE" && currentFrame) {
+      D.downloadBlob(D.buildFrameCsv(heldFrame || currentFrame), `dso510_demo_${Date.now()}.csv`, "text/csv");
+      toast("Demo CSV downloaded");
+    } else {
+      toast("Connect DSO-510 over USB to save to scope flash");
+    }
+  }
+
+  function scheduleAutoReconnect(delayMs = 500) {
+    clearTimeout(reconnectTimer);
+    if (userDisconnected || Date.now() >= autoReconnectUntil) {
+      cancelAutoReconnect();
+      toast("USB did not reconnect in time — click Connect USB", 4000);
       startDemo();
       return;
     }
+    reconnectTimer = setTimeout(tryAutoReconnect, delayMs);
+  }
+
+  async function tryAutoReconnect() {
+    if (reconnectingNow || userDisconnected || mode !== "reconnecting") return;
+    if (Date.now() >= autoReconnectUntil) { scheduleAutoReconnect(0); return; }
+    reconnectingNow = true;
     try {
-      serialLink = new P.SerialLink(handlePacket, (st, msg) => {
-        if (st === "connected") {
-          stopDemo();
-          mode = "live";
-          remoteCtrl = true;
+      const port = await P.SerialLink.findScopePort();
+      if (!port) { reconnectingNow = false; scheduleAutoReconnect(500); return; }
+      await openSerialPort(port, true);
+    } catch {
+      serialLink = null;
+      reconnectingNow = false;
+      if (mode === "reconnecting") scheduleAutoReconnect(600);
+    }
+  }
+
+  /* ---- Connect / Disconnect Web Serial ---- */
+  async function openSerialPort(existingPort = null, isAutoReconnect = false) {
+    let link = null;
+    link = new P.SerialLink(handlePacket, (st, msg) => {
+      if (link !== serialLink) return;
+      if (st === "connected") {
+        reconnectingNow = false;
+        const wasReconn = isAutoReconnect || mode === "reconnecting";
+        cancelAutoReconnect();
+        stopDemo();
+        mode = "live";
+        remoteCtrl = true;
+        if (!wasReconn) {
           stats.reset();
           frameCount = 0;
           currentFrame = null;
@@ -1571,21 +1671,56 @@
           lastMeas = null;
           clearPersist();
           renderMeasTables();
-          $("connPill").className = "pill live";
-          $("connText").textContent = t("conn_live");
-          $("btnConnect").textContent = t("btn_disconnect");
-          toast(msg);
-          showSafetyBanner(2000);
-        } else {
-          $("connPill").className = "pill demo";
-          $("connText").textContent = t("conn_demo");
-          $("btnConnect").textContent = t("btn_connect");
-          if (st === "error") toast(msg, 3500);
-          startDemo();
         }
-      });
-      await serialLink.connect();
-      await serialLink.send("FRAMES");
+        $("connPill").className = "pill live";
+        $("connText").textContent = t("conn_live");
+        $("btnConnect").textContent = t("btn_disconnect");
+        toast(wasReconn ? "CSV saved — USB reconnected automatically" : msg, wasReconn ? 3000 : 2200);
+        if (!wasReconn) showSafetyBanner(2000);
+      } else {
+        serialLink = null;
+        if (!userDisconnected && Date.now() < autoReconnectUntil) {
+          mode = "reconnecting";
+          $("connPill").className = "pill warn";
+          $("connText").textContent = t("conn_reconn");
+          $("btnConnect").textContent = t("btn_disconnect");
+          $("tkStatus").textContent = "Saving CAPxxxx.CSV — waiting for DSO-510 to reconnect...";
+          reconnectingNow = false;
+          scheduleAutoReconnect(700);
+          return;
+        }
+        cancelAutoReconnect();
+        $("connPill").className = "pill demo";
+        $("connText").textContent = t("conn_demo");
+        $("btnConnect").textContent = t("btn_connect");
+        if (st === "error") toast(msg, 3500);
+        startDemo();
+      }
+    });
+    serialLink = link;
+    await link.connect(existingPort);
+    if (serialLink === link) await link.send("FRAMES");
+  }
+
+  async function toggleConnect() {
+    if (mode === "reconnecting") {
+      userDisconnected = true;
+      cancelAutoReconnect();
+      startDemo();
+      return;
+    }
+    if (mode === "live" && serialLink) {
+      userDisconnected = true;
+      cancelAutoReconnect();
+      await serialLink.disconnect();
+      serialLink = null;
+      startDemo();
+      return;
+    }
+    userDisconnected = false;
+    cancelAutoReconnect();
+    try {
+      await openSerialPort(null, false);
     } catch (err) {
       serialLink = null;
       toast(err.message || "Connection cancelled", 3500);
@@ -1715,10 +1850,7 @@
         toast("Demo: Autoset complete");
       }
     });
-    $("btnSaveFlash").addEventListener("click", () => {
-      if (mode === "live") { if (!canMutate()) return; sendCmd("SAVE"); toast("Saving CAPxxxx.CSV to scope flash (USB will briefly reconnect)...", 4000); }
-      else if (currentFrame) { D.downloadBlob(D.buildFrameCsv(heldFrame || currentFrame), `dso510_demo_${Date.now()}.csv`, "text/csv"); toast("Demo CSV downloaded"); }
-    });
+    $("btnSaveFlash").addEventListener("click", () => triggerScopeSave("SAVE"));
     $("btnTdivM").addEventListener("click", () => setTdiv(state.tdiv - 1));
     $("btnTdivP").addEventListener("click", () => setTdiv(state.tdiv + 1));
     $("selTdiv").addEventListener("change", (e) => setTdiv(+e.target.value));
@@ -1788,10 +1920,7 @@
       const f = heldFrame || currentFrame;
       if (f) D.downloadBlob(D.buildFrameCsv(f), `dso510_capture_${Date.now()}.csv`, "text/csv");
     });
-    $("expFlash").addEventListener("click", () => {
-      if (mode === "live") { if (!canMutate()) return; sendCmd("SAVE"); toast("Saving CAPxxxx.CSV to scope flash (USB will briefly reconnect)...", 4000); }
-      else toast("Connect DSO-510 over USB to save to scope flash");
-    });
+    $("expFlash").addEventListener("click", () => triggerScopeSave("SAVE"));
     $("expLogCsv").addEventListener("click", () => {
       if (logState.csvLines.length > 3) D.downloadBlob(logState.csvLines.join("\n") + "\n", `dso510_log_${Date.now()}.csv`, "text/csv");
     });
@@ -1857,6 +1986,11 @@
     });
 
     window.addEventListener("resize", () => drawAll());
+    if (navigator.serial?.addEventListener) {
+      navigator.serial.addEventListener("connect", () => {
+        if (!userDisconnected && mode === "reconnecting" && Date.now() < autoReconnectUntil) tryAutoReconnect();
+      });
+    }
   }
 
   /* ---- Boot ---- */

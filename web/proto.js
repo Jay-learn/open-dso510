@@ -308,9 +308,18 @@
 
     static supported() { return typeof navigator !== "undefined" && "serial" in navigator; }
 
-    async connect() {
+    static async findScopePort() {
+      if (!SerialLink.supported()) return null;
+      const ports = await navigator.serial.getPorts();
+      return ports.find(p => {
+        const info = p.getInfo ? p.getInfo() : {};
+        return info.usbVendorId === 0x2E3C && info.usbProductId === 0x5720;
+      }) || null;
+    }
+
+    async connect(existingPort = null) {
       if (!SerialLink.supported()) throw new Error("Web Serial requires Chrome or Edge (desktop).");
-      this.port = await navigator.serial.requestPort({
+      this.port = existingPort || await navigator.serial.requestPort({
         filters: [{ usbVendorId: 0x2E3C, usbProductId: 0x5720 }]
       });
       await this.port.open({ baudRate: 115200, bufferSize: 65536 });
