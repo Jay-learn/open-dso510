@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo_dark.png" />
+    <img src="docs/logo.png" alt="open-dso510 logo" width="220" />
+  </picture>
+</p>
+
 # open-dso510 · Custom Screen, Web App & Dual-Boot Kit for FNIRSI DSO-510
 
 > **Full credit upfront:** This project stands on the shoulders of awesome open-source work by other people. I didn't build everything from scratch — every project I used or took inspiration from is linked below and listed file-by-file in **[CREDITS.md](CREDITS.md)**. This project is not affiliated with FNIRSI.
