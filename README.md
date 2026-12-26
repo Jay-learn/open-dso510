@@ -18,7 +18,7 @@ This repo gives the **FNIRSI DSO-510** pocket oscilloscope three big upgrades:
 | Part of this project | Creator & Link | License | How we used it |
 |---|---|---|---|
 | **Base scope & generator firmware** | **Jacob Rossel** — [jRossel0310/FNIRSIDSO510-Firmware](https://github.com/jRossel0310/FNIRSIDSO510-Firmware) | **MIT** ([kept here](FNIRSIDSO510-Firmware/LICENSE)) | Used as the starting point for all hardware drivers, signal generator, CSV saving, USB streaming, and tests. I added the new screen UI, PC remote control, and a fix for a rare factory-calibration glitch. |
-| **Serial & wire identifier (`APRE-510`)** | **`zeromem0`** — [zeromem0/apre-510](https://github.com/zeromem0/apre-510) · [Web App](https://zeromem0.github.io/apre/) | *No license file* | **Not included in this repo** out of respect for the author. Download `APRE-510_v0.49.bin` straight from `zeromem0`'s page, then use my script here to combine it with the scope firmware on your own PC. |
+| **Serial/wire ID & companion (`aprecio`, formerly `apre-510`)** | **`zeromem0`** — [zeromem0/aprecio](https://github.com/zeromem0/aprecio) · [apre Web App](https://zeromem0.github.io/apre/) ([src](https://github.com/zeromem0/apre)) | **MIT** *(v1.06+)* | **Not included or redistributed here** — download directly from `zeromem0` so you always get their latest version & updates (now v1.06 MIT for DSO-510 & DST-210, with an updated `apre` web app featuring a scope view and live keys). Bundle locally with my script if you want dual-boot. |
 | **Look of the on-device screen** | **`bve`** — [bve/OpenOSC](https://github.com/bve/OpenOSC) | Inspiration only | I borrowed visual ideas (dark background, dotted grid, rounded status pills, bottom button strip) and wrote fresh C code for the DSO-510's 320×240 screen. |
 | **Look & layout of the web app** | **`labeth`** — [labeth/open-dso](https://github.com/labeth/open-dso) · [open-sds1000dl Demo](https://labeth.github.io/open-sds1000dl/) | MIT (inspiration only) | I borrowed the desktop layout ideas (tabs on top, waveform in the middle, controls on the right and bottom, theme colors, demo mode) and wrote fresh plain HTML/CSS/JS for the DSO-510. |
 
@@ -60,6 +60,7 @@ Click either screenshot to open the live browser app: **[jay-learn.github.io/ope
   - Bottom bar clearly shows what the **Wheel (`◄►`)** and **`▲ / ▼`** buttons change right now — no guessing!
 - **Control the scope from your browser (`web/` — [Open Live Web App ↗](https://jay-learn.github.io/open-dso510/))**
   - No install or build step needed — opens directly in **Chrome or Edge** (desktop).
+  - **Also works on unmodified `jRossel0310/FNIRSIDSO510-Firmware`!** It detects when `STATE?` isn't available and switches automatically to **view & log-only mode** (live `SCOPE`, `FFT`, `MEASURE`, `LOGGER`, offline `VIEWER`, CSV/PNG download, themes, `Helper`, and 5 languages — tracking scale/coupling/probe/trigger from every frame). Flashing my `.bin` is only needed for 2-way remote control from the PC.
   - Change time scale, voltage scale, `AC/DC`, `1×/10×`, trigger, `Run/Stop`, `Single`, `Autoset`, `Auto-Zero`, `Save CSV`, and the built-in signal generator live over USB (including **`Offset / DC`** and **`Duty (Sq)`** right on the `SCOPE` tab, with `Duty` locked unless `Square` is selected).
   - Live **`Offset` voltage readout + `↺` reset button** inside `VERTICAL (CH1)`.
   - **2-way synced Persistence** (`Off` / `500 ms` / `1 s` / `Inf` + **`Clr`** button) matched between the DSO-510 and the browser.
@@ -69,7 +70,7 @@ Click either screenshot to open the live browser app: **[jay-learn.github.io/ope
   - **Interactive `Helper` (`?`) button** in the top bar for plain-English popovers on tabs, panels, trigger controls, and all 12 measurements.
   - **5 languages**: `English`, `中文` (Mandarin Chinese), `日本語` (Japanese), `Español` (Spanish), and `Français` (French).
   - Includes **6 tabs**: `SCOPE`, `FFT` (frequency spectrum), `MEASURE` (12 live readings + averages + draggable cursors), `GEN` (9 waveforms with preview), `LOGGER` (continuous recording up to `500 kS/s`), and `VIEWER` (open and inspect saved `.csv` captures or Logger recordings offline with zoom, pan, cursors, and gap markers).
-  - Comes with **3 color themes**: `Flint Night`, `Leaf Night`, and `High Contrast`, a **2-second USB ground-isolation safety banner** (hover to keep reading), and a quick **`APRE-510 ↗`** link to `zeromem0`'s web app.
+  - Comes with **3 color themes**: `Flint Night`, `Leaf Night`, and `High Contrast`, a **2-second USB ground-isolation safety banner** (hover to keep reading), and a quick **`aprecio ↗`** link to `zeromem0`'s updated **`apre`** web app.
   - Still works with the original Python viewer (`scope_live.py` / `dsoproto.py`).
   - *For safety, the PC cannot turn the scope's power off.*
 - **Small reliability fixes**
@@ -85,7 +86,7 @@ Click either screenshot to open the live browser app: **[jay-learn.github.io/ope
 | Hold While Turning On | What Starts |
 |---|---|
 | **`Power` alone** | The Scope & Signal Generator (works with the **open-dso510** web app) |
-| **`RUN` + `Power`** | **`APRE-510`** wire/serial tester *(if you bundled it)* — works with [zeromem0.github.io/apre](https://zeromem0.github.io/apre/) |
+| **`RUN` + `Power`** | **`aprecio`** *(formerly `APRE-510`)* wire/serial tester *(if you bundled it)* — works with [zeromem0.github.io/apre](https://zeromem0.github.io/apre/) |
 | **`OK` (press the wheel in) + `Power`** | Built-in **USB update mode** (`DSO-510` drive) — copy any `.bin` file here to install or restore stock firmware |
 
 ---
@@ -108,8 +109,9 @@ make -C FNIRSIDSO510-Firmware/sim     # generate screen preview images
 make -C FNIRSIDSO510-Firmware/fw      # builds fw/build/APP_DSO-510_app.bin
 ```
 
-### Option C: Combine Scope + `APRE-510` (Dual-Boot)
-1. Download `APRE-510_v0.49.bin` from **[zeromem0/apre-510](https://github.com/zeromem0/apre-510)**.
+### Option C: Combine Scope + `aprecio` / `APRE-510` (Dual-Boot Locally)
+*(I do not redistribute dual-boot `.bin` files — please download `zeromem0`'s firmware straight from their repo so you always get their latest release and updates.)*
+1. Download the DSO-510 binary directly from **[zeromem0/aprecio](https://github.com/zeromem0/aprecio)** *(formerly `apre-510`; `bundle_dualboot.py` was tested with `APRE-510_v0.49.bin` using the `T232BOOT` / `IMG1` stub format)*.
 2. Run:
    ```powershell
    python bundle_dualboot.py `

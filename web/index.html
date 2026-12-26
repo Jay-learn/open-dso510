@@ -52,7 +52,7 @@
         <option value="es">Español</option>
         <option value="fr">Français</option>
       </select>
-      <a class="hdr-link" href="https://zeromem0.github.io/apre/" target="_blank" rel="noopener" title="Open APRE-510 web UI (boot with RUN + Power)">APRE-510 ↗</a>
+      <a class="hdr-link" href="https://zeromem0.github.io/apre/" target="_blank" rel="noopener" title="Open aprecio / apre web UI (formerly APRE-510 — boot with RUN + Power)">aprecio ↗</a>
       <button id="btnHelp" title="Keyboard shortcuts & wiring safety">?</button>
     </div>
   </header>
@@ -231,7 +231,7 @@
       <ul style="margin:4px 0 0 18px;padding:0;color:var(--dim);line-height:1.45">
         <li><strong class="err-c">USB Ground Warning:</strong> USB-C GND shares ground with the MCX/BNC probe shield. Never probe mains or externally grounded equipment while plugged into a grounded PC without a USB Full-Speed isolator.</li>
         <li><strong>Voltage limits:</strong> Physical probe at <code>1×</code>: max <strong>±40 V pk</strong> (80 Vpp). At <code>10×</code>: max <strong>±400 V pk</strong> (800 Vpp). Always match the software <code>1×/10×</code> button.</li>
-        <li><strong>Dual-boot modes:</strong> <code>Power</code> alone = Scope + Web Studio · <code>RUN + Power</code> = APRE-510 (<a href="https://zeromem0.github.io/apre/" target="_blank" rel="noopener" class="cyan-c">browser app ↗</a>) · <code>OK + Power</code> = USB bootloader.</li>
+        <li><strong>Dual-boot modes:</strong> <code>Power</code> alone = Scope + Web Studio · <code>RUN + Power</code> = aprecio / APRE-510 (<a href="https://zeromem0.github.io/apre/" target="_blank" rel="noopener" class="cyan-c">apre browser app ↗</a>) · <code>OK + Power</code> = USB bootloader.</li>
         <li><strong>Browser note:</strong> Live USB control uses the Web Serial API (Chrome / Edge desktop). Older scope firmwares without <code>STATE?</code> automatically fall back to view/log-only mode.</li>
       </ul>
       <div class="muted" style="font-size:11px;border-top:1px solid var(--edge);padding-top:8px">
@@ -239,7 +239,7 @@
         Inspired by <a href="https://github.com/labeth/open-dso" target="_blank" rel="noopener" class="cyan-c">labeth/open-dso</a> &amp;
         <a href="https://github.com/bve/OpenOSC" target="_blank" rel="noopener" class="cyan-c">bve/OpenOSC</a> ·
         Built on <a href="https://github.com/jRossel0310/FNIRSIDSO510-Firmware" target="_blank" rel="noopener" class="cyan-c">jRossel0310/FNIRSIDSO510-Firmware</a> (MIT) ·
-        Compatible with <a href="https://github.com/zeromem0/apre-510" target="_blank" rel="noopener" class="cyan-c">zeromem0/apre-510</a>.
+        Compatible with <a href="https://github.com/zeromem0/aprecio" target="_blank" rel="noopener" class="cyan-c">zeromem0/aprecio</a> (MIT, formerly <code>apre-510</code>).
       </div>
     </div>
   </div>
