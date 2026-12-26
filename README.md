@@ -1,8 +1,12 @@
-<p align="center">
+<p align="left">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo_dark.png" />
     <img src="docs/logo.png" alt="open-dso510 logo" width="220" />
   </picture>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/Jay-learn/open-dso510/releases">
+    <img src="https://img.shields.io/github/downloads/Jay-learn/open-dso510/total?label=downloads&color=2ea44f" alt="Total Downloads" height="24" />
+  </a>
 </p>
 
 # open-dso510 · Custom Screen, Web App & Dual-Boot Kit for FNIRSI DSO-510
