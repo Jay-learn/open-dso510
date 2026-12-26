@@ -221,9 +221,19 @@
     if (!helperOn) hideHelperPop(true);
   }
 
+  function syncLangBadge() {
+    const code = I.getLang();
+    if ($("selLang")) {
+      $("selLang").value = code;
+      const opt = $("selLang").selectedOptions?.[0];
+      $("selLang").title = opt ? `Language: ${opt.textContent}` : "Language";
+    }
+    if ($("langCode")) $("langCode").textContent = code.toUpperCase();
+  }
+
   function applyLanguage(code) {
     I.setLang(code);
-    if ($("selLang")) $("selLang").value = I.getLang();
+    syncLangBadge();
     hideHelperPop(true);
     refreshStaticI18n();
     renderInspector();
@@ -2076,8 +2086,8 @@
 
   /* ---- Boot ---- */
   initSelectors();
-  if ($("selLang")) $("selLang").value = I.getLang();
   I.setLang(I.getLang());
+  syncLangBadge();
   setHelper(helperOn);
   refreshStaticI18n();
   renderInspector();

@@ -45,13 +45,16 @@
         <option value="leaf-night">Leaf Night</option>
         <option value="high-contrast">High Contrast</option>
       </select>
-      <select id="selLang" title="Language" aria-label="Language">
-        <option value="en">English</option>
-        <option value="zh">中文</option>
-        <option value="ja">日本語</option>
-        <option value="es">Español</option>
-        <option value="fr">Français</option>
-      </select>
+      <div class="lang-wrap" id="langWrap">
+        <span class="lang-face" aria-hidden="true"><span id="langCode">EN</span><span class="lang-caret">▾</span></span>
+        <select id="selLang" title="Language" aria-label="Language">
+          <option value="en">EN · English</option>
+          <option value="zh">ZH · 中文</option>
+          <option value="ja">JA · 日本語</option>
+          <option value="es">ES · Español</option>
+          <option value="fr">FR · Français</option>
+        </select>
+      </div>
       <a class="hdr-link" href="https://zeromem0.github.io/apre/" target="_blank" rel="noopener" title="Open aprecio / apre web UI (formerly APRE-510 — boot with RUN + Power)">aprecio ↗</a>
       <button id="btnHelp" title="Keyboard shortcuts & wiring safety">?</button>
     </div>

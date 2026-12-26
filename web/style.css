@@ -402,7 +402,27 @@ body.helper-on .hq { display: inline-flex; }
 }
 .hdr { overflow-x: auto; }
 .brand, .tabs, .hdr-actions { flex: 0 0 auto; }
-#selLang { padding: 0 5px; }
+.lang-wrap {
+  position: relative; display: inline-flex; align-items: center;
+  height: 26px; width: 46px; flex: 0 0 46px;
+}
+.lang-face {
+  width: 100%; height: 100%;
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 3px;
+  padding: 0 6px; border-radius: 3px;
+  background: var(--input); border: 1px solid var(--btn-edge);
+  color: var(--fg); font-family: var(--mono); font-size: 11px; font-weight: 700;
+  letter-spacing: 0.03em; transition: border-color .12s, background .12s;
+  pointer-events: none;
+}
+.lang-caret { font-size: 9px; color: var(--dim); line-height: 1; }
+.lang-wrap:hover .lang-face { border-color: var(--edge-hover); background: var(--ctrl-hover); }
+.lang-wrap:focus-within .lang-face { outline: 2px solid var(--focus); outline-offset: 1px; }
+#selLang {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer; padding: 0; border: 0;
+}
+#selLang option { background: var(--panel); color: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12px; }
 .toast {
   position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%); z-index: 50;
   padding: 6px 14px; border-radius: 4px;
