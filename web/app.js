@@ -60,8 +60,8 @@
   let frozen = false;
   let showCursors = false;
   let curA = 0.25, curB = 0.75;   // fractional 0..1 across current viewport
-  let viewStart = 0, viewFrac = 0.25; // default to 1x 10-div screen (1/4 of 4-screen capture)
-  let viewPanFrac = 0;                // pan offset relative to each frame's trigIndex (stays trigger-locked!)
+  let viewFrac = 0.25;                // visible window width as fraction of record length N
+  let viewRelFrac = -0.125;           // signed offset of left edge from trigIndex (fraction of N) — stays trigger-locked everywhere!
   let userZoomed = false;
   let currentFrame = null;
   let heldFrame = null;
@@ -706,7 +706,7 @@
 
   /* ---- State Mutators (sync both UI and real hardware) ---- */
   function setRun(on) { if (!canMutate()) return; state.run = !!on; sendCmd(`RUN ${state.run ? 1 : 0}`); syncUI(); drawAll(); }
-  function setTdiv(i) { if (!canMutate()) return; i = Math.max(0, Math.min(P.TDIV_NS.length - 1, i)); state.tdiv = i; userZoomed = false; viewPanFrac = 0; clearPersist(); sendCmd(`TDIV ${i}`); syncUI(); }
+  function setTdiv(i) { if (!canMutate()) return; i = Math.max(0, Math.min(P.TDIV_NS.length - 1, i)); state.tdiv = i; userZoomed = false; viewRelFrac = -(state.trigPos / 300) * viewFrac; clearPersist(); sendCmd(`TDIV ${i}`); syncUI(); }
   function setVdiv(i) {
     if (!canMutate()) return;
     i = Math.max(0, Math.min(P.VDIV_MV.length - 1, i));
@@ -735,7 +735,18 @@
   }
   function setEdge(e) { if (!canMutate()) return; state.edge = e ? 1 : 0; sendCmd(`EDGE ${state.edge}`); syncUI(); }
   function setTrigLevel(c) { if (!canMutate()) return; c = Math.max(0, Math.min(255, Math.round(c))); state.trigLevel = c; sendCmd(`TLVL ${c}`); syncUI(); drawAll(); }
-  function setTrigPos(p) { if (!canMutate()) return; p = Math.max(0, Math.min(299, Math.round(p))); state.trigPos = p; sendCmd(`TPOS ${p}`); syncUI(); drawAll(); }
+  function setTrigPos(p) {
+    if (!canMutate()) return;
+    p = Math.max(0, Math.min(299, Math.round(p)));
+    state.trigPos = p;
+    const f = heldFrame || currentFrame;
+    if (f && f.samples.length) {
+      viewRelFrac = clampViewRelFrac(f, -(p / 300) * viewFrac, viewFrac);
+    }
+    sendCmd(`TPOS ${p}`);
+    syncUI();
+    drawAll();
+  }
   function setGen(patch) {
     if (!canMutate()) return;
     Object.assign(state.gen, patch);
@@ -877,22 +888,47 @@
     });
   }
 
-  /* ---- Draggable markers & rulers ---- */
+  /* ---- Draggable markers & rulers (pure trigger-relative coordinates) ---- */
+  function baseScreenFrac(f) {
+    if (!f || !f.samples.length) return 0.25;
+    const screenSamples = Math.min(f.samples.length, Math.max(120, Math.round(f.meta.rateHz * P.TDIV_NS[state.tdiv] * 10 / 1e9)));
+    return Math.min(1, screenSamples / f.samples.length);
+  }
+
+  function navRelBounds(f) {
+    const bs = baseScreenFrac(f);
+    const preFrac = (state.trigPos / 300) * bs;
+    const navStart = bs >= 0.999 ? -preFrac : -Math.max(preFrac, 0.25);
+    return { navStart, navSpan: 1 };
+  }
+
+  function clampViewRelFrac(f, rel, frac = viewFrac) {
+    const { navStart, navSpan } = navRelBounds(f);
+    return Math.max(navStart, Math.min(navStart + navSpan - frac, rel));
+  }
+
+  function scopeWindow(f) {
+    const n = f.samples.length;
+    const span = Math.max(2, Math.round(viewFrac * n));
+    const s0 = f.meta.trigIndex + Math.round(viewRelFrac * n);
+    return { s0, s1: s0 + span, span, n };
+  }
+
   function syncDefaultViewport(f) {
     if (!f || !f.samples.length) return;
     if (!userZoomed) {
-      const screenSamples = Math.min(f.samples.length, Math.max(120, Math.round(f.meta.rateHz * P.TDIV_NS[state.tdiv] * 10 / 1e9)));
-      viewFrac = Math.min(1, screenSamples / f.samples.length);
-      viewPanFrac = 0;
+      viewFrac = baseScreenFrac(f);
+      viewRelFrac = -(state.trigPos / 300) * viewFrac;
     }
-    const trigFrac = f.meta.trigIndex / f.samples.length;
-    const want = trigFrac - (state.trigPos / 299) * viewFrac + viewPanFrac;
-    viewStart = Math.max(0, Math.min(1 - viewFrac, want));
+    viewRelFrac = clampViewRelFrac(f, viewRelFrac, viewFrac);
   }
 
   function resetViewport(f = heldFrame || currentFrame) {
     userZoomed = false;
-    viewPanFrac = 0;
+    if (f && f.samples.length) {
+      viewFrac = baseScreenFrac(f);
+      viewRelFrac = -(state.trigPos / 300) * viewFrac;
+    }
     syncDefaultViewport(f);
     drawAll();
   }
@@ -900,16 +936,25 @@
   function zoomScopeAt(factor, anchorFx = 0.5) {
     const f = heldFrame || currentFrame;
     const old = viewFrac;
-    const next = Math.max(0.05, Math.min(1, old * factor));
-    userZoomed = true;
+    let next = Math.max(0.05, Math.min(1, old * factor));
     if (f && f.samples.length) {
-      const trigFrac = f.meta.trigIndex / f.samples.length;
-      const anchorFrac = viewStart + anchorFx * old;
+      const bs = baseScreenFrac(f);
+      // Snap back to exact 1.0× (10 hardware divs) when wheel steps land close to it
+      if (Math.abs(old - bs) / bs > 0.005 && Math.abs(next - bs) / bs < 0.09) next = bs;
+      const anchorRel = viewRelFrac + anchorFx * old;
+      const wantedRel = anchorRel - anchorFx * next;
+      const defaultRel = -(state.trigPos / 300) * bs;
       viewFrac = next;
-      viewStart = Math.max(0, Math.min(1 - viewFrac, anchorFrac - anchorFx * next));
-      viewPanFrac = viewStart - (trigFrac - (state.trigPos / 299) * viewFrac);
+      if (Math.abs(next - bs) < 1e-6 && (old > bs || Math.abs(wantedRel - defaultRel) < bs * 0.12)) {
+        viewRelFrac = defaultRel;
+        userZoomed = false;
+      } else {
+        viewRelFrac = clampViewRelFrac(f, wantedRel, next);
+        userZoomed = true;
+      }
     } else {
       viewFrac = next;
+      userZoomed = true;
     }
     drawAll();
   }
@@ -928,9 +973,8 @@
     const f = heldFrame || currentFrame;
     let txFrac = state.trigPos / 299;
     if (f && f.samples.length) {
-      const s0 = viewStart * f.samples.length;
-      const span = viewFrac * f.samples.length;
-      txFrac = (f.meta.trigIndex - s0) / Math.max(1, span);
+      const { s0, span } = scopeWindow(f);
+      txFrac = (f.meta.trigIndex - s0) / Math.max(1, span - 1);
     }
     const txVis = txFrac >= -0.02 && txFrac <= 1.02;
     const tx = 60 + Math.max(0, Math.min(1, txFrac)) * w;
@@ -975,9 +1019,10 @@
         lbl.textContent = P.fmtSI(cleanV, "", 2, true);
         r.appendChild(lbl);
       }
-      const fullDur = f ? f.samples.length / f.meta.rateHz : P.TDIV_NS[state.tdiv] * 10 * 1e-9;
-      const visDur = fullDur * viewFrac;
-      const t0 = fullDur * viewStart - (f ? f.meta.trigIndex / f.meta.rateHz : visDur / 2);
+      const hwTdivStr = `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
+      const baseScreen = f ? baseScreenFrac(f) : 1;
+      const visDur = f ? scopeWindow(f).span / f.meta.rateHz : P.TDIV_NS[state.tdiv] * 10 * 1e-9;
+      const t0 = f ? (scopeWindow(f).s0 - f.meta.trigIndex) / f.meta.rateHz : -visDur * (state.trigPos / 299);
       for (let i = 0; i <= 10; i += 2) {
         const x = 60 + (i / 10) * w;
         const t = t0 + (i / 10) * visDur;
@@ -988,10 +1033,17 @@
         lbl.textContent = P.fmtSI(cleanT, "s", 2, true);
         r.appendChild(lbl);
       }
+      const zoomRatio = baseScreen / Math.max(0.01, viewFrac);
+      const isZoomed = f && Math.abs(viewFrac - baseScreen) / baseScreen > 0.01;
       $("tkView").textContent = `View ${P.fmtSI(visDur, "s", 3, true)}`;
-      const baseScreen = f ? Math.min(1, (P.TDIV_NS[state.tdiv] * 10 * 1e-9) / fullDur) : 1;
-      $("tkZoom").textContent = `Zoom ${(baseScreen / Math.max(0.01, viewFrac)).toFixed(1)}×`;
+      $("tkZoom").textContent = `Zoom ${zoomRatio.toFixed(1)}×`;
+      $("tbTdiv").textContent = isZoomed ? `${P.fmtSI(visDur / 10, "s", 3, true)}/div (${zoomRatio.toFixed(1)}×)` : hwTdivStr;
+      $("tbTdiv").classList.toggle("zoomed", !!isZoomed);
+      $("tbTdiv").title = isZoomed ? `Zoomed display scale (${hwTdivStr} HW capture · ${zoomRatio.toFixed(1)}×)` : hwTdivStr;
     } else if (activeTab === "fft" && f) {
+      $("tbTdiv").textContent = `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
+      $("tbTdiv").classList.remove("zoomed");
+      $("tbTdiv").title = `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
       const dbMax = 20, dbMin = -80;
       for (let i = 0; i <= 5; i++) {
         const lbl = document.createElement("span");
@@ -1009,6 +1061,9 @@
         r.appendChild(lbl);
       }
     } else if (activeTab === "logger") {
+      $("tbTdiv").textContent = `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
+      $("tbTdiv").classList.remove("zoomed");
+      $("tbTdiv").title = `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
       const mn = logState.samples.length ? Math.min(-0.5, logState.vmin - 0.2) : -1;
       const mx = logState.samples.length ? Math.max(0.5, logState.vmax + 0.2) : 4;
       for (let i = 0; i <= 4; i++) {
@@ -1019,6 +1074,9 @@
         r.appendChild(lbl);
       }
     } else if (activeTab === "viewer" && viewer.volts) {
+      $("tbTdiv").textContent = `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
+      $("tbTdiv").classList.remove("zoomed");
+      $("tbTdiv").title = `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
       const { mn, mx } = viewerBounds();
       for (let i = 0; i <= 4; i++) {
         const lbl = document.createElement("span");
@@ -1046,6 +1104,9 @@
       $("tkView").textContent = `View ${P.fmtSI(visDur, "s", 3, true)}`;
       $("tkZoom").textContent = `Zoom ${(1 / Math.max(0.0005, viewer.frac)).toFixed(1)}×`;
     } else if (activeTab === "viewer") {
+      $("tbTdiv").textContent = `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
+      $("tbTdiv").classList.remove("zoomed");
+      $("tbTdiv").title = `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
       $("tkView").textContent = "View —";
       $("tkZoom").textContent = "Zoom 1.0×";
     }
@@ -1109,9 +1170,20 @@
     if (!f || !f.samples.length) return;
 
     const codeToY = (c) => ((228 - c) / 200) * h;
-    const s0 = Math.floor(viewStart * f.samples.length);
-    const s1 = Math.max(s0 + 2, Math.floor((viewStart + viewFrac) * f.samples.length));
-    const span = s1 - s0;
+    const { s0, span, n } = scopeWindow(f);
+    const denom = Math.max(1, span - 1);
+
+    // Subtle tint if trigger-locked viewport extends past capture start/end
+    if (s0 < 0 || s0 + span - 1 > n - 1) {
+      ctx.save();
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      if (s0 < 0) ctx.fillRect(0, 0, Math.min(w, (-s0 / denom) * w), h);
+      if (s0 + span - 1 > n - 1) {
+        const xs = Math.max(0, ((n - 1 - s0) / denom) * w);
+        ctx.fillRect(xs, 0, w - xs, h);
+      }
+      ctx.restore();
+    }
 
     // Trigger guides (horizontal level + exact vertical T=0 line)
     ctx.save();
@@ -1121,7 +1193,7 @@
     const ty = codeToY(state.trigLevel);
     ctx.beginPath(); ctx.moveTo(0, ty); ctx.lineTo(w, ty); ctx.stroke();
     ctx.setLineDash([]);
-    const tx = ((f.meta.trigIndex - s0) / Math.max(1, span)) * w;
+    const tx = ((f.meta.trigIndex - s0) / denom) * w;
     if (tx >= 0 && tx <= w) {
       ctx.globalAlpha = 0.5;
       ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, h); ctx.stroke();
@@ -1131,7 +1203,7 @@
     // Real timed / infinite persistence cloud (offscreen buffer: Off / 500ms / 1s / Inf)
     if (state.persist > 0) {
       const pw = Math.max(1, Math.round(w)), ph = Math.max(1, Math.round(h));
-      const key = `${pw}x${ph}|${f.meta.rateHz}|${f.meta.vdivMv}|${f.meta.couplingDc}|${f.meta.probeX10}|${f.meta.zeroCode}|${state.trigPos}|${Math.round(viewFrac * 1000)}`;
+      const key = `${pw}x${ph}|${f.meta.rateHz}|${f.meta.vdivMv}|${f.meta.couplingDc}|${f.meta.probeX10}|${f.meta.zeroCode}|${state.trigPos}|${Math.round(viewFrac * 1000)}|${Math.round(viewRelFrac * 1000)}`;
       if (persistCanvas.width !== pw || persistCanvas.height !== ph || key !== persistKey) {
         persistCanvas.width = pw;
         persistCanvas.height = ph;
@@ -1174,7 +1246,7 @@
     if (refTrace && refTrace.volts.length) {
       const vpcNow = (f.meta.vdivMv / (P.CODES_PER_DIV * 1000)) * (f.meta.probeX10 ? 10 : 1);
       const tStart = (s0 - f.meta.trigIndex) / f.meta.rateHz;
-      const tSpan = span / f.meta.rateHz;
+      const tSpan = denom / f.meta.rateHz;
       ctx.save();
       ctx.strokeStyle = cssVar("--cyan");
       ctx.globalAlpha = 0.52;
@@ -1219,20 +1291,19 @@
       ctx.beginPath(); ctx.moveTo(xa, 0); ctx.lineTo(xa, h); ctx.moveTo(xb, 0); ctx.lineTo(xb, h); ctx.stroke();
       ctx.restore();
 
-      const fullDur = f.samples.length / f.meta.rateHz;
-      const dt = Math.abs(curB - curA) * fullDur * viewFrac;
-      const ia = Math.min(f.samples.length - 1, Math.max(0, Math.round(s0 + curA * span)));
-      const ib = Math.min(f.samples.length - 1, Math.max(0, Math.round(s0 + curB * span)));
+      const dt = Math.abs(curB - curA) * (span / f.meta.rateHz);
+      const ia = Math.round(s0 + curA * denom);
+      const ib = Math.round(s0 + curB * denom);
       const vpc = (f.meta.vdivMv / 25000) * (f.meta.probeX10 ? 10 : 1);
-      const va = (f.samples[ia] - f.meta.zeroCode) * vpc;
-      const vb = (f.samples[ib] - f.meta.zeroCode) * vpc;
+      const va = (ia >= 0 && ia < n) ? (f.samples[ia] - f.meta.zeroCode) * vpc : NaN;
+      const vb = (ib >= 0 && ib < n) ? (f.samples[ib] - f.meta.zeroCode) * vpc : NaN;
       const dtTxt = P.fmtSI(dt, "s", 3);
       const fTxt = dt > 0 ? P.fmtSI(1 / dt, "Hz", 3) : "—";
-      const dvTxt = P.fmtSI(vb - va, "V", 3);
+      const dvTxt = (Number.isFinite(va) && Number.isFinite(vb)) ? P.fmtSI(vb - va, "V", 3) : "---";
       $("curChip").textContent = `A→B  Δt ${dtTxt}  (${fTxt})  ΔV ${dvTxt}`;
       if ($("iCurA")) {
-        $("iCurA").textContent = `${P.fmtSI(va, "V", 3)}`;
-        $("iCurB").textContent = `${P.fmtSI(vb, "V", 3)}`;
+        $("iCurA").textContent = Number.isFinite(va) ? P.fmtSI(va, "V", 3) : "---";
+        $("iCurB").textContent = Number.isFinite(vb) ? P.fmtSI(vb, "V", 3) : "---";
         $("iCurDt").textContent = dtTxt;
         $("iCurF").textContent = fTxt;
         $("iCurDv").textContent = dvTxt;
@@ -1243,12 +1314,15 @@
   }
 
   function plotSamples(ctx, samples, s0, span, w, h) {
+    const n = samples.length;
     ctx.beginPath();
     if (span > w * 2) {
-      // Peak min/max per column for crisp high-density envelopes
-      for (let x = 0; x < Math.floor(w); x++) {
-        const a = s0 + Math.floor((x / w) * span);
-        const b = Math.min(samples.length, s0 + Math.floor(((x + 1) / w) * span) + 1);
+      // Peak min/max per column for crisp high-density envelopes (skips out-of-buffer edges cleanly)
+      const cols = Math.floor(w);
+      for (let x = 0; x < cols; x++) {
+        const a = Math.max(0, s0 + Math.floor((x / w) * span));
+        const b = Math.min(n, s0 + Math.floor(((x + 1) / w) * span) + 1);
+        if (a >= b) continue;
         let mn = 255, mx = 0;
         for (let i = a; i < b; i++) { const v = samples[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
         const y0 = ((227 - mx) / 199) * h;
@@ -1257,10 +1331,13 @@
         ctx.lineTo(x, y1 === y0 ? y0 + 0.5 : y1);
       }
     } else {
-      for (let i = 0; i <= span && s0 + i < samples.length; i++) {
-        const x = (i / Math.max(1, span - 1)) * w;
+      const i0 = Math.max(0, -s0);
+      const i1 = Math.min(span - 1, n - 1 - s0);
+      const denom = Math.max(1, span - 1);
+      for (let i = i0; i <= i1; i++) {
+        const x = (i / denom) * w;
         const y = ((227 - samples[s0 + i]) / 199) * h;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        if (i === i0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
     }
     ctx.stroke();
@@ -1271,21 +1348,44 @@
     ctx.fillStyle = cssVar("--input");
     ctx.fillRect(0, 0, w, h);
     if (!f || !f.samples.length) return;
+    const { navStart, navSpan } = navRelBounds(f);
+    const n = f.samples.length;
+    const navS0 = f.meta.trigIndex + Math.round(navStart * n);
+    const navLen = Math.max(2, Math.round(navSpan * n));
+    const nd = Math.max(1, navLen - 1);
+
+    // Subtle tint outside this capture's valid samples relative to T=0
+    ctx.fillStyle = "rgba(0,0,0,0.32)";
+    if (navS0 < 0) ctx.fillRect(0, 0, Math.min(w, (-navS0 / nd) * w), h);
+    if (navS0 + navLen - 1 > n - 1) {
+      const xs = Math.max(0, ((n - 1 - navS0) / nd) * w);
+      ctx.fillRect(xs, 0, w - xs, h);
+    }
+
     ctx.strokeStyle = cssVar("--c1");
-    ctx.globalAlpha = 0.65;
+    ctx.globalAlpha = 0.72;
     ctx.lineWidth = 1;
-    plotSamples(ctx, f.samples, 0, f.samples.length, w, h);
+    plotSamples(ctx, f.samples, navS0, navLen, w, h);
     ctx.globalAlpha = 1;
 
-    const x0 = viewStart * w;
-    const vw = Math.max(6, viewFrac * w);
-    ctx.fillStyle = "rgba(0,0,0,0.48)";
-    ctx.fillRect(0, 0, x0, h);
-    ctx.fillRect(x0 + vw, 0, w - (x0 + vw), h);
+    // Fixed T=0 marker inside REC bar
+    const ntx = (-navStart / navSpan) * w;
+    if (ntx >= 0 && ntx <= w) {
+      ctx.strokeStyle = cssVar("--trigger");
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath(); ctx.moveTo(ntx + 0.5, 0); ctx.lineTo(ntx + 0.5, h); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    const x0 = ((viewRelFrac - navStart) / navSpan) * w;
+    const vw = Math.max(6, (viewFrac / navSpan) * w);
+    ctx.fillStyle = "rgba(0,0,0,0.42)";
+    ctx.fillRect(0, 0, Math.max(0, x0), h);
+    ctx.fillRect(x0 + vw, 0, Math.max(0, w - (x0 + vw)), h);
     ctx.strokeStyle = cssVar("--accent");
     ctx.lineWidth = 1.5;
     ctx.strokeRect(x0 + 0.5, 1, vw - 1, h - 2);
-    $("navRange").textContent = `${(f.samples.length / 1000).toFixed(1)}k`;
+    $("navRange").textContent = `${(n / 1000).toFixed(1)}k`;
   }
 
   function drawFftCanvas() {
@@ -1656,7 +1756,10 @@
         state.offset !== off ||
         state.trigLevel !== tl;
       if (vi >= 0) state.vdiv = vi;
-      if (ti >= 0) state.tdiv = ti;
+      if (ti >= 0) {
+        if (state.tdiv !== ti) { userZoomed = false; viewRelFrac = -(state.trigPos / 300) * viewFrac; }
+        state.tdiv = ti;
+      }
       state.couplingDc = !!f.meta.couplingDc;
       state.probeX10 = !!f.meta.probeX10;
       state.trigMode = f.meta.trigMode;
@@ -1692,12 +1795,23 @@
       remoteCtrl = true;
       $("tkStatus").textContent = `FW ${fwVersion} · remote OK`;
       const s = pkt.state;
-      if (s.tdiv !== state.tdiv || s.vdiv !== state.vdiv || s.offset !== state.offset ||
+      const tdivChanged = s.tdiv !== state.tdiv;
+      const tposChanged = s.trigPos !== state.trigPos;
+      if (tdivChanged || s.vdiv !== state.vdiv || s.offset !== state.offset ||
           s.couplingDc !== state.couplingDc || s.probeX10 !== state.probeX10 ||
-          s.edge !== state.edge || s.trigPos !== state.trigPos ||
+          s.edge !== state.edge || tposChanged ||
           (s.persist !== undefined && s.persist !== state.persist)) {
         clearPersist();
         resetAvg();
+      }
+      if (tdivChanged) {
+        userZoomed = false;
+        viewRelFrac = -(s.trigPos / 300) * viewFrac;
+      } else if (tposChanged) {
+        const cur = heldFrame || currentFrame;
+        viewRelFrac = cur && cur.samples.length
+          ? clampViewRelFrac(cur, -(s.trigPos / 300) * viewFrac, viewFrac)
+          : -(s.trigPos / 300) * viewFrac;
       }
       Object.assign(state, {
         tdiv: s.tdiv, vdiv: s.vdiv, offset: s.offset, trigLevel: s.trigLevel, trigPos: s.trigPos,
@@ -1860,7 +1974,7 @@
           heldFrame = null;
           lastMeas = null;
           userZoomed = false;
-          viewPanFrac = 0;
+          viewRelFrac = -0.125;
           clearPersist();
           resetAvg();
           renderMeasTables();
@@ -1977,13 +2091,11 @@
         viewer.start = Math.max(0, Math.min(1 - viewer.frac, fx - viewer.frac / 2));
         drawAll(); return;
       }
-      userZoomed = true;
-      viewStart = Math.max(0, Math.min(1 - viewFrac, fx - viewFrac / 2));
       const f = heldFrame || currentFrame;
-      if (f && f.samples.length) {
-        const trigFrac = f.meta.trigIndex / f.samples.length;
-        viewPanFrac = viewStart - (trigFrac - (state.trigPos / 299) * viewFrac);
-      }
+      if (!f || !f.samples.length) return;
+      const { navStart, navSpan } = navRelBounds(f);
+      userZoomed = true;
+      viewRelFrac = clampViewRelFrac(f, navStart + fx * navSpan - viewFrac / 2, viewFrac);
       drawAll();
     });
     nav.addEventListener("dblclick", () => {
@@ -2105,7 +2217,7 @@
     });
 
     // Plot toolbar
-    $("btnCentre").addEventListener("click", () => { viewPanFrac = 0; setTrigPos(150); syncDefaultViewport(heldFrame || currentFrame); drawAll(); });
+    $("btnCentre").addEventListener("click", () => { setTrigPos(150); });
     $("btnCursors").addEventListener("click", () => {
       showCursors = !showCursors;
       $("btnCursors").classList.toggle("on", showCursors);
@@ -2199,12 +2311,17 @@
       ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.strokeRect(10, 10, outW - 20, outH - 20);
 
       // Header
+      const f = heldFrame || currentFrame;
       const rc = P.rateForTdivNs(P.TDIV_NS[state.tdiv]);
       const ts = new Date().toISOString().replace("T", " ").slice(0, 19);
+      const isScopeLike = activeTab === "scope" || activeTab === "measure" || activeTab === "gen";
+      const bs = f ? baseScreenFrac(f) : 1;
+      const isZoomed = isScopeLike && f && Math.abs(viewFrac - bs) / bs > 0.01;
+      const tdivLbl = isZoomed ? `${P.fmtSI((scopeWindow(f).span / f.meta.rateHz) / 10, "s", 3, true)}/div (${(bs / Math.max(0.01, viewFrac)).toFixed(1)}×)` : `${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div`;
       ctx.fillStyle = c1; ctx.font = "bold 20px system-ui, sans-serif";
       ctx.fillText("open-dso510 · FNIRSI DSO-510", 26, 39);
       ctx.fillStyle = fg; ctx.font = `15px ${cssVar("--mono")}`;
-      const info = `CH1 ${state.couplingDc ? "DC" : "AC"} ${state.probeX10 ? "10×" : "1×"}  ·  ${P.fmtVdiv(P.VDIV_MV[state.vdiv], state.probeX10)}/div  ·  ${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div  ·  ${P.fmtSI(rc.rateHz, "S/s", 3, true)}${avgMode ? `  ·  AVG ${avgMode}×` : ""}`;
+      const info = `CH1 ${state.couplingDc ? "DC" : "AC"} ${state.probeX10 ? "10×" : "1×"}  ·  ${P.fmtVdiv(P.VDIV_MV[state.vdiv], state.probeX10)}/div  ·  ${tdivLbl}  ·  ${P.fmtSI(rc.rateHz, "S/s", 3, true)}${avgMode ? `  ·  AVG ${avgMode}×` : ""}`;
       ctx.textAlign = "right";
       ctx.fillText(info, outW - 26, 39);
       ctx.textAlign = "left";
@@ -2215,7 +2332,6 @@
 
       // Axis labels matching live plot (scope/measure/gen only)
       ctx.fillStyle = dim; ctx.font = `12px ${cssVar("--mono")}`;
-      const isScopeLike = activeTab === "scope" || activeTab === "measure" || activeTab === "gen";
       if (isScopeLike) {
         ctx.textAlign = "right";
         const vpc = vpcOf();
@@ -2225,12 +2341,11 @@
           ctx.fillText(P.fmtSI(Math.abs(v) < vpc * 0.1 ? 0 : v, "V", 2, true), padL - 8, y + 4);
         }
       }
-      const f = heldFrame || currentFrame;
       ctx.textAlign = "center";
       if (f && isScopeLike) {
-        const fullDur = f.samples.length / f.meta.rateHz;
-        const visDur = fullDur * viewFrac;
-        const t0 = fullDur * viewStart - f.meta.trigIndex / f.meta.rateHz;
+        const { s0, span } = scopeWindow(f);
+        const visDur = span / f.meta.rateHz;
+        const t0 = (s0 - f.meta.trigIndex) / f.meta.rateHz;
         for (let i = 0; i <= 10; i += 2) {
           const tt = t0 + (i / 10) * visDur;
           ctx.fillText(P.fmtSI(Math.abs(tt) < visDur * 1e-4 ? 0 : tt, "s", 2, true), padL + (i / 10) * plotW, padT + plotH + 18);

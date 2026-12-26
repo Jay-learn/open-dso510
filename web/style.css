@@ -137,6 +137,7 @@ a.hdr-link:hover { border-color: var(--edge-hover); color: var(--fg); }
   font-family: var(--mono); font-size: 11px; color: var(--trigger); white-space: nowrap;
 }
 .tb-readout { font-family: var(--mono); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tb-readout.zoomed { color: var(--cyan); }
 .bar-sep { width: 1px; height: 18px; background: var(--edge); flex: 0 0 1px; }
 .bar-spacer { flex: 1; }
 
