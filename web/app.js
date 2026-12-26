@@ -61,6 +61,7 @@
   let showCursors = false;
   let curA = 0.25, curB = 0.75;   // fractional 0..1 across current viewport
   let viewStart = 0, viewFrac = 0.25; // default to 1x 10-div screen (1/4 of 4-screen capture)
+  let viewPanFrac = 0;                // pan offset relative to each frame's trigIndex (stays trigger-locked!)
   let userZoomed = false;
   let currentFrame = null;
   let heldFrame = null;
@@ -705,7 +706,7 @@
 
   /* ---- State Mutators (sync both UI and real hardware) ---- */
   function setRun(on) { if (!canMutate()) return; state.run = !!on; sendCmd(`RUN ${state.run ? 1 : 0}`); syncUI(); drawAll(); }
-  function setTdiv(i) { if (!canMutate()) return; i = Math.max(0, Math.min(P.TDIV_NS.length - 1, i)); state.tdiv = i; clearPersist(); sendCmd(`TDIV ${i}`); syncUI(); }
+  function setTdiv(i) { if (!canMutate()) return; i = Math.max(0, Math.min(P.TDIV_NS.length - 1, i)); state.tdiv = i; userZoomed = false; viewPanFrac = 0; clearPersist(); sendCmd(`TDIV ${i}`); syncUI(); }
   function setVdiv(i) {
     if (!canMutate()) return;
     i = Math.max(0, Math.min(P.VDIV_MV.length - 1, i));
@@ -878,12 +879,39 @@
 
   /* ---- Draggable markers & rulers ---- */
   function syncDefaultViewport(f) {
-    if (userZoomed || !f || !f.samples.length) return;
-    const screenSamples = Math.min(f.samples.length, Math.max(120, Math.round(f.meta.rateHz * P.TDIV_NS[state.tdiv] * 10 / 1e9)));
-    viewFrac = Math.min(1, screenSamples / f.samples.length);
+    if (!f || !f.samples.length) return;
+    if (!userZoomed) {
+      const screenSamples = Math.min(f.samples.length, Math.max(120, Math.round(f.meta.rateHz * P.TDIV_NS[state.tdiv] * 10 / 1e9)));
+      viewFrac = Math.min(1, screenSamples / f.samples.length);
+      viewPanFrac = 0;
+    }
     const trigFrac = f.meta.trigIndex / f.samples.length;
-    const want = trigFrac - (state.trigPos / 299) * viewFrac;
+    const want = trigFrac - (state.trigPos / 299) * viewFrac + viewPanFrac;
     viewStart = Math.max(0, Math.min(1 - viewFrac, want));
+  }
+
+  function resetViewport(f = heldFrame || currentFrame) {
+    userZoomed = false;
+    viewPanFrac = 0;
+    syncDefaultViewport(f);
+    drawAll();
+  }
+
+  function zoomScopeAt(factor, anchorFx = 0.5) {
+    const f = heldFrame || currentFrame;
+    const old = viewFrac;
+    const next = Math.max(0.05, Math.min(1, old * factor));
+    userZoomed = true;
+    if (f && f.samples.length) {
+      const trigFrac = f.meta.trigIndex / f.samples.length;
+      const anchorFrac = viewStart + anchorFx * old;
+      viewFrac = next;
+      viewStart = Math.max(0, Math.min(1 - viewFrac, anchorFrac - anchorFx * next));
+      viewPanFrac = viewStart - (trigFrac - (state.trigPos / 299) * viewFrac);
+    } else {
+      viewFrac = next;
+    }
+    drawAll();
   }
 
   function updateMarkers() {
@@ -1831,6 +1859,8 @@
           currentFrame = null;
           heldFrame = null;
           lastMeas = null;
+          userZoomed = false;
+          viewPanFrac = 0;
           clearPersist();
           resetAvg();
           renderMeasTables();
@@ -1932,17 +1962,12 @@
       drawAll();
     });
 
-    // Navigator pan & zoom
+    // Navigator pan & zoom (keeps view trigger-locked on live captures!)
     const nav = $("nav");
     nav.addEventListener("wheel", (e) => {
       e.preventDefault();
       if (activeTab === "viewer") { zoomViewer(e.deltaY > 0 ? 1.25 : 0.8); return; }
-      userZoomed = true;
-      const factor = e.deltaY > 0 ? 1.25 : 0.8;
-      const old = viewFrac;
-      viewFrac = Math.max(0.05, Math.min(1, viewFrac * factor));
-      viewStart = Math.max(0, Math.min(1 - viewFrac, viewStart + (old - viewFrac) / 2));
-      drawAll();
+      zoomScopeAt(e.deltaY > 0 ? 1.25 : 0.8, 0.5);
     }, { passive: false });
     bindDrag(nav, (e) => {
       const r = $("navCanvas").getBoundingClientRect();
@@ -1954,11 +1979,16 @@
       }
       userZoomed = true;
       viewStart = Math.max(0, Math.min(1 - viewFrac, fx - viewFrac / 2));
+      const f = heldFrame || currentFrame;
+      if (f && f.samples.length) {
+        const trigFrac = f.meta.trigIndex / f.samples.length;
+        viewPanFrac = viewStart - (trigFrac - (state.trigPos / 299) * viewFrac);
+      }
       drawAll();
     });
     nav.addEventListener("dblclick", () => {
       if (activeTab === "viewer") { viewer.start = 0; viewer.frac = 1; drawAll(); return; }
-      userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll();
+      resetViewport();
     });
 
     // Plot wheel-zoom (works on SCOPE, MEASURE, GEN, and VIEWER!) & CSV drag-and-drop
@@ -1976,11 +2006,7 @@
         e.preventDefault();
         const r = $("scopeCanvas").getBoundingClientRect();
         const fx = r.width > 0 ? Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) : 0.5;
-        userZoomed = true;
-        const old = viewFrac;
-        viewFrac = Math.max(0.05, Math.min(1, viewFrac * (e.deltaY > 0 ? 1.25 : 0.8)));
-        viewStart = Math.max(0, Math.min(1 - viewFrac, viewStart + (old - viewFrac) * fx));
-        drawAll();
+        zoomScopeAt(e.deltaY > 0 ? 1.25 : 0.8, fx);
       }
     }, { passive: false });
     pw.addEventListener("dragover", (e) => {
@@ -2028,6 +2054,7 @@
       setTrigMode(2); setRun(true);
     });
     $("btnAutoset").addEventListener("click", () => {
+      resetViewport();
       if (mode === "live") { if (!canMutate()) return; sendCmd("AUTOSET"); toast("Autoset running..."); }
       else {
         setTdiv(12); setVdiv(5); setOffset(-75); setTrigLevel(128); setTrigPos(150);
@@ -2078,7 +2105,7 @@
     });
 
     // Plot toolbar
-    $("btnCentre").addEventListener("click", () => setTrigPos(150));
+    $("btnCentre").addEventListener("click", () => { viewPanFrac = 0; setTrigPos(150); syncDefaultViewport(heldFrame || currentFrame); drawAll(); });
     $("btnCursors").addEventListener("click", () => {
       showCursors = !showCursors;
       $("btnCursors").classList.toggle("on", showCursors);
@@ -2105,7 +2132,7 @@
     });
     $("btnResetZoom").addEventListener("click", () => {
       if (activeTab === "viewer") { viewer.start = 0; viewer.frac = 1; drawAll(); return; }
-      userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll();
+      resetViewport();
     });
     const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || null;
     const syncFsUI = () => {
@@ -2299,7 +2326,7 @@
       else if (e.key === "c" || e.key === "C") $("btnCursors").click();
       else if (e.key === "Home") {
         if (activeTab === "viewer") { viewer.start = 0; viewer.frac = 1; drawAll(); return; }
-        userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll();
+        resetViewport();
       }
     });
 
