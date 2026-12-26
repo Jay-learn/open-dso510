@@ -24,6 +24,12 @@
   let userDisconnected = false;
   let lastContTrigMode = 0; // last non-Single trigger mode (0=Auto, 1=Normal)
   let saveToDsoToo = false;
+  let avgMode = 0;          // 0=Off, 4, 16, 64
+  let avgBuf = null;        // Float64Array accumulator aligned to trigger
+  let avgCount = 0;
+  let avgKey = "";
+  let avgTrigIdx = 0;
+  let refTrace = null;      // { volts, rateHz, trigIndex, s0, span } saved cyan reference trace
   try { saveToDsoToo = localStorage.getItem("dso510_save_dso") === "1"; } catch {}
   try { localStorage.removeItem("dso510_helper"); } catch {}
 
@@ -174,12 +180,34 @@
     document.querySelectorAll("[data-i18n]").forEach(el => {
       el.textContent = t(el.dataset.i18n);
     });
+    document.querySelectorAll("[data-i18n-title]").forEach(el => {
+      el.title = t(el.dataset.i18nTitle);
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach(el => {
+      el.setAttribute("aria-label", t(el.dataset.i18nAria));
+    });
     const sp = $("selPersist");
     if (sp) Array.from(sp.options).forEach((o, i) => { o.textContent = t(`pers_${i}`); });
+    const sa = $("selAvg");
+    if (sa) {
+      [0, 4, 16, 64].forEach((m, i) => { if (sa.options[i]) sa.options[i].textContent = t(`avg_${m}`); });
+      sa.title = avgMode > 0 ? t("tip_avg_cnt").replace("{c}", avgCount).replace("{m}", avgMode) : t("tip_avg");
+    }
+    if ($("btnRef")) $("btnRef").textContent = refTrace ? t("btn_ref_clr") : t("btn_ref");
+    if ($("hqPersist")) {
+      $("hqPersist").setAttribute("aria-label", `${t("btn_helper")}: ${t("lbl_persist")}`);
+      $("hqPersist").dataset.helpTitle = t("lbl_persist");
+    }
+    if ($("btnFullscreen")) {
+      const fsOn = !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement);
+      $("btnFullscreen").title = fsOn ? t("tip_fs_exit") : t("tip_fs_enter");
+    }
     const tm = $("selTrigMode");
     if (tm) Array.from(tm.options).forEach((o, i) => { o.textContent = trigName(i); });
     $("connText").textContent = mode === "live" ? t("conn_live") : (mode === "reconnecting" ? t("conn_reconn") : t("conn_demo"));
     $("btnConnect").textContent = (mode === "live" || mode === "reconnecting") ? t("btn_disconnect") : t("btn_connect");
+    $("btnConnect").title = (mode === "live" || mode === "reconnecting") ? t("tip_disconnect") : t("tip_connect");
+    syncLangBadge();
     if (mode === "demo") $("tkStatus").textContent = t("tk_demo");
   }
 
@@ -226,7 +254,7 @@
     if ($("selLang")) {
       $("selLang").value = code;
       const opt = $("selLang").selectedOptions?.[0];
-      $("selLang").title = opt ? `Language: ${opt.textContent}` : "Language";
+      $("selLang").title = opt ? `${t("lbl_lang_pfx")}: ${opt.textContent}` : t("lbl_lang_pfx");
     }
     if ($("langCode")) $("langCode").textContent = code.toUpperCase();
   }
@@ -311,25 +339,25 @@
         <div class="row"><label for="iOffRange">${t("lbl_offset")}</label><input id="iOffRange" type="range" min="-100" max="100" /><div class="val-group"><span id="iOffVal" class="mono" style="min-width:48px;text-align:right"></span><button id="iOffZero" class="small" title="${t("tip_reset_off")}" aria-label="${t("tip_reset_off")}">↺</button></div></div>
         <div class="row"><span class="lbl">${t("lbl_zerocal")}${hq("ctl_autozero", "btn_autozero")}</span><button id="iAutozero" class="small">${t("btn_run_az")}</button></div>
       `));
-      insp.appendChild(makePane("meas", t("pane_meas"), t("sub_capture"), `<table class="data" id="iMeasTable"><tbody></tbody></table>`));
+      insp.appendChild(makePane("meas", t("pane_meas"), t("sub_capture"), `<div class="meas-grid" id="iMeasGrid"></div>`));
       insp.appendChild(makePane("genq", t("pane_genq"), state.gen.on ? t("btn_on") : t("btn_off"), `
         <div class="row"><span class="lbl">${t("lbl_output")}</span><button id="iGenOn" class="small">${state.gen.on ? t("btn_on") : t("btn_off")}</button></div>
         <div class="row"><label for="iGenWave">${t("lbl_wave")}</label><select id="iGenWave">${P.WAVE_NAMES.map((_, i) => `<option value="${i}">${waveName(i)}</option>`).join("")}</select></div>
         <div class="row"><label for="iGenFreq">${t("lbl_freq_hz")}</label><input id="iGenFreq" type="number" min="1" max="50000" step="1" style="width:94px" /></div>
         <div class="row"><label for="iGenAmp">${t("lbl_amp_vpp")}</label><input id="iGenAmp" type="number" min="0.1" max="3.0" step="0.1" /></div>
-        <div class="row"><label for="iGenOff">${t("lbl_off_dc")}</label><input id="iGenOff" type="range" min="0" max="31" /><span id="iGenOffV" class="mono" style="min-width:44px;text-align:right"></span></div>
-        <div class="row"><label for="iGenDuty" id="iGenDutyLbl">${t("lbl_duty_sq")}</label><input id="iGenDuty" type="range" min="1" max="99" /><span id="iGenDutyV" class="mono" style="min-width:56px;text-align:right"></span></div>
+        <div class="row"><label for="iGenOff">${t("lbl_off_dc")}</label><input id="iGenOff" type="range" min="0" max="31" /><span id="iGenOffV" class="mono" style="min-width:44px;text-align:right;white-space:nowrap"></span></div>
+        <div class="row"><label for="iGenDuty" id="iGenDutyLbl">${t("lbl_duty_sq")}</label><input id="iGenDuty" type="range" min="1" max="99" /><span id="iGenDutyV" class="mono" style="min-width:60px;text-align:right;white-space:nowrap"></span></div>
       `, false));
       insp.appendChild(makePane("keys", t("pane_keys"), "DSO-510", `
         <div class="hw-keys">
           <button data-hwk="5">${t("hk_auto")}</button>
-          <button data-hwk="4" title="Single-click: cycle controls · Double-click: open/close Settings">${t("hk_mode")}</button>
+          <button data-hwk="4" title="${t("tip_hw_mode")}">${t("hk_mode")}</button>
           <button data-hwk="2">▲</button>
           <button data-hwk="3">▼</button>
           <button data-hwk="8">◄</button>
           <button data-hwk="7">OK</button>
           <button data-hwk="6">►</button>
-          <button data-hwk="1" title="Single-click: Run/Stop · Double-click: Save CSV to scope flash">RUN</button>
+          <button data-hwk="1" title="${t("tip_hw_run")}">RUN</button>
         </div>
         <div class="hw-note">${t("hw_note")}</div>
       `, true));
@@ -383,7 +411,7 @@
         </div></div>
         <div class="row"><label for="gAmp">${t("lbl_amp")}</label><input id="gAmp" type="range" min="1" max="30" /><span id="gAmpV" class="mono" style="width:52px;text-align:right"></span></div>
         <div class="row"><label for="gOff">${t("lbl_off_dc")}</label><input id="gOff" type="range" min="0" max="31" /><span id="gOffV" class="mono" style="width:52px;text-align:right"></span></div>
-        <div class="row"><label for="gDuty" id="gDutyLbl">${t("lbl_duty_sq")}</label><input id="gDuty" type="range" min="1" max="99" /><span id="gDutyV" class="mono" style="min-width:56px;text-align:right"></span></div>
+        <div class="row"><label for="gDuty" id="gDutyLbl">${t("lbl_duty_sq")}</label><input id="gDuty" type="range" min="1" max="99" /><span id="gDutyV" class="mono" style="min-width:60px;text-align:right;white-space:nowrap"></span></div>
         <div class="hw-note">${t("gen_note")}</div>
       `));
       bindGenInspector();
@@ -559,7 +587,7 @@
         $("iGenDuty").disabled = !isSq;
         $("iGenDutyLbl").style.opacity = isSq ? "1" : "0.45";
         $("iGenDutyV").style.opacity = isSq ? "1" : "0.5";
-        $("iGenDutyV").textContent = isSq ? `${state.gen.dutyPct}%` : `${state.gen.dutyPct}% (Sq)`;
+        $("iGenDutyV").textContent = isSq ? `${state.gen.dutyPct}%` : `${state.gen.dutyPct}% ${t("sq_only")}`;
       }
     }
     if ($("gOn")) {
@@ -577,9 +605,85 @@
       $("gDuty").disabled = !isSq;
       if ($("gDutyLbl")) $("gDutyLbl").style.opacity = isSq ? "1" : "0.45";
       $("gDutyV").style.opacity = isSq ? "1" : "0.5";
-      $("gDutyV").textContent = isSq ? `${state.gen.dutyPct}%` : `${state.gen.dutyPct}% (Sq)`;
+      $("gDutyV").textContent = isSq ? `${state.gen.dutyPct}%` : `${state.gen.dutyPct}% ${t("sq_only")}`;
       drawGenPreview();
     }
+  }
+
+  function resetAvg() {
+    avgBuf = null;
+    avgCount = 0;
+    avgKey = "";
+    avgTrigIdx = 0;
+    if ($("selAvg")) $("selAvg").title = avgMode > 0 ? t("tip_avg_cnt").replace("{c}", avgCount).replace("{m}", avgMode) : t("tip_avg");
+  }
+
+  function applyAveraging(f) {
+    if (!avgMode || !f || !f.samples.length) return f;
+    const key = `${f.samples.length}|${f.meta.rateHz}|${f.meta.vdivMv}|${f.meta.couplingDc}|${f.meta.probeX10}|${f.meta.zeroCode}|${f.meta.trigMode}|${f.meta.edge}|${f.meta.trigLevelCode}|${state.trigPos}`;
+    if (!avgBuf || avgBuf.length !== f.samples.length || key !== avgKey) {
+      avgBuf = new Float64Array(f.samples.length);
+      for (let i = 0; i < f.samples.length; i++) avgBuf[i] = f.samples[i];
+      avgCount = 1;
+      avgKey = key;
+      avgTrigIdx = f.meta.trigIndex;
+    } else {
+      avgCount = Math.min(avgMode, avgCount + 1);
+      const k = 1 / avgCount;
+      const shift = f.meta.trigIndex - avgTrigIdx;
+      const n = f.samples.length;
+      for (let i = 0; i < n; i++) {
+        const si = i + shift;
+        const src = (si >= 0 && si < n) ? f.samples[si] : f.samples[Math.max(0, Math.min(n - 1, si))];
+        avgBuf[i] += (src - avgBuf[i]) * k;
+      }
+    }
+    const rounded = new Uint8Array(avgBuf.length);
+    const smooth = new Float32Array(avgBuf.length);
+    for (let i = 0; i < avgBuf.length; i++) {
+      const v = avgBuf[i];
+      smooth[i] = v;
+      rounded[i] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+    }
+    if ($("selAvg")) $("selAvg").title = t("tip_avg_cnt").replace("{c}", avgCount).replace("{m}", avgMode);
+    return {
+      ...f,
+      meta: { ...f.meta, trigIndex: avgTrigIdx },
+      samples: rounded,
+      avgSamples: smooth
+    };
+  }
+
+  function toggleRefTrace() {
+    if (refTrace) {
+      refTrace = null;
+      if ($("btnRef")) {
+        $("btnRef").classList.remove("ref-on");
+        $("btnRef").setAttribute("aria-pressed", "false");
+        $("btnRef").textContent = t("btn_ref");
+      }
+      toast("Reference trace cleared");
+      drawAll();
+      return;
+    }
+    const f = heldFrame || currentFrame;
+    if (!f || !f.samples.length) { toast("No waveform captured yet"); return; }
+    const src = f.avgSamples || f.samples;
+    const vpc = (f.meta.vdivMv / (P.CODES_PER_DIV * 1000)) * (f.meta.probeX10 ? 10 : 1);
+    const volts = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i++) volts[i] = (src[i] - f.meta.zeroCode) * vpc;
+    refTrace = {
+      volts,
+      rateHz: f.meta.rateHz,
+      trigIndex: f.meta.trigIndex
+    };
+    if ($("btnRef")) {
+      $("btnRef").classList.add("ref-on");
+      $("btnRef").setAttribute("aria-pressed", "true");
+      $("btnRef").textContent = t("btn_ref_clr");
+    }
+    toast("Reference trace saved (cyan)");
+    drawAll();
   }
 
   function clearPersist() {
@@ -714,9 +818,13 @@
 
   /* ---- Measurements & Stats tables ---- */
   const MEAS_KEYS = [
-    ["Freq", "freq", "Hz"], ["Period", "period", "s"], ["Duty+", "dutyP", "%"], ["Duty-", "dutyN", "%"],
-    ["Width+", "widP", "s"], ["Width-", "widN", "s"], ["Vmax", "vmax", "V"], ["Vmin", "vmin", "V"],
-    ["Vpp", "vpp", "V"], ["Vampl", "vampl", "V"], ["Vrms", "vrms", "V"], ["Vavg", "vavg", "V"]
+    ["Freq", "freq", "Hz"], ["Period", "period", "s"],
+    ["Duty+", "dutyP", "%"], ["Duty-", "dutyN", "%"],
+    ["Width+", "widP", "s"], ["Width-", "widN", "s"],
+    ["Rise", "rise", "s"], ["Fall", "fall", "s"],
+    ["Vmax", "vmax", "V"], ["Vmin", "vmin", "V"],
+    ["Vpp", "vpp", "V"], ["Vampl", "vampl", "V"],
+    ["Vrms", "vrms", "V"], ["Vavg", "vavg", "V"]
   ];
 
   function fmtMeasVal(v, unit) {
@@ -727,16 +835,16 @@
 
   function renderMeasTables() {
     const lang = I.getLang();
-    if ($("iMeasTable")) {
-      const tb = $("iMeasTable").querySelector("tbody");
-      if (tb.children.length !== MEAS_KEYS.length || tb.dataset.lang !== lang) {
-        tb.dataset.lang = lang;
-        tb.innerHTML = MEAS_KEYS.map(([, k]) =>
-          `<tr><td>${t("m_" + k)}${hq("m_" + k)}</td><td class="${k === "vpp" || k === "freq" ? "c1" : ""}">---</td></tr>`
+    if ($("iMeasGrid")) {
+      const grid = $("iMeasGrid");
+      if (grid.children.length !== MEAS_KEYS.length || grid.dataset.lang !== lang) {
+        grid.dataset.lang = lang;
+        grid.innerHTML = MEAS_KEYS.map(([, k]) =>
+          `<div class="meas-cell"><span class="meas-lbl">${t("m_" + k)}${hq("m_" + k)}</span><span class="meas-val${k === "vpp" || k === "freq" ? " c1" : ""}">---</span></div>`
         ).join("");
       }
       MEAS_KEYS.forEach(([, k, u], i) => {
-        const cell = tb.children[i].children[1];
+        const cell = grid.children[i].children[1];
         const val = lastMeas ? fmtMeasVal(lastMeas[k], u) : "---";
         if (cell.textContent !== val) cell.textContent = val;
       });
@@ -1034,15 +1142,43 @@
       ctx.restore();
     }
 
-    // Main CH1 waveform with phosphor glow
+    // Saved cyan Reference (REF) trace behind live waveform
+    if (refTrace && refTrace.volts.length) {
+      const vpcNow = (f.meta.vdivMv / (P.CODES_PER_DIV * 1000)) * (f.meta.probeX10 ? 10 : 1);
+      const tStart = (s0 - f.meta.trigIndex) / f.meta.rateHz;
+      const tSpan = span / f.meta.rateHz;
+      ctx.save();
+      ctx.strokeStyle = cssVar("--cyan");
+      ctx.globalAlpha = 0.52;
+      ctx.lineWidth = 1.4;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      const rn = refTrace.volts.length;
+      const rs0 = Math.max(0, Math.floor(refTrace.trigIndex + tStart * refTrace.rateHz));
+      const rs1 = Math.min(rn - 1, Math.ceil(refTrace.trigIndex + (tStart + tSpan) * refTrace.rateHz));
+      let started = false;
+      const step = Math.max(1, Math.floor((rs1 - rs0) / Math.max(1, w * 2)));
+      for (let i = rs0; i <= rs1; i += step) {
+        const ti = (i - refTrace.trigIndex) / refTrace.rateHz;
+        const x = ((ti - tStart) / tSpan) * w;
+        const c = f.meta.zeroCode + refTrace.volts[i] / vpcNow;
+        const y = ((227 - c) / 199) * h;
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Main CH1 waveform with phosphor glow (uses smooth averaged samples when Avg is active)
+    const drawSamples = f.avgSamples || f.samples;
     ctx.save();
     ctx.strokeStyle = cssVar("--c1-glow");
     ctx.lineWidth = 4;
     ctx.lineJoin = "round";
-    plotSamples(ctx, f.samples, s0, span, w, h);
+    plotSamples(ctx, drawSamples, s0, span, w, h);
     ctx.strokeStyle = cssVar("--c1");
     ctx.lineWidth = 1.8;
-    plotSamples(ctx, f.samples, s0, span, w, h);
+    plotSamples(ctx, drawSamples, s0, span, w, h);
     ctx.restore();
 
     // Cursors A / B
@@ -1468,6 +1604,7 @@
 
   /* ---- Incoming Frame / Packet Handler ---- */
   function handleFrame(f) {
+    if (!frozen && avgMode > 0) f = applyAveraging(f);
     currentFrame = f;
     frameCount++;
     $("tkRate").textContent = P.fmtSI(f.meta.rateHz, "S/s", 3, true);
@@ -1532,6 +1669,7 @@
           s.edge !== state.edge || s.trigPos !== state.trigPos ||
           (s.persist !== undefined && s.persist !== state.persist)) {
         clearPersist();
+        resetAvg();
       }
       Object.assign(state, {
         tdiv: s.tdiv, vdiv: s.vdiv, offset: s.offset, trigLevel: s.trigLevel, trigPos: s.trigPos,
@@ -1694,6 +1832,7 @@
           heldFrame = null;
           lastMeas = null;
           clearPersist();
+          resetAvg();
           renderMeasTables();
         }
         $("connPill").className = "pill live";
@@ -1822,12 +1961,27 @@
       userZoomed = false; syncDefaultViewport(heldFrame || currentFrame); drawAll();
     });
 
-    // Plot wheel-zoom & CSV drag-and-drop on VIEWER tab
+    // Plot wheel-zoom (works on SCOPE, MEASURE, GEN, and VIEWER!) & CSV drag-and-drop
     const pw = $("plotwrap");
     pw.addEventListener("wheel", (e) => {
-      if (activeTab !== "viewer" || !viewer.volts) return;
-      e.preventDefault();
-      zoomViewer(e.deltaY > 0 ? 1.25 : 0.8);
+      if (activeTab === "viewer") {
+        if (!viewer.volts) return;
+        e.preventDefault();
+        zoomViewer(e.deltaY > 0 ? 1.25 : 0.8);
+        return;
+      }
+      if (activeTab === "scope" || activeTab === "measure" || activeTab === "gen") {
+        const f = heldFrame || currentFrame;
+        if (!f || !f.samples.length) return;
+        e.preventDefault();
+        const r = $("scopeCanvas").getBoundingClientRect();
+        const fx = r.width > 0 ? Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) : 0.5;
+        userZoomed = true;
+        const old = viewFrac;
+        viewFrac = Math.max(0.05, Math.min(1, viewFrac * (e.deltaY > 0 ? 1.25 : 0.8)));
+        viewStart = Math.max(0, Math.min(1 - viewFrac, viewStart + (old - viewFrac) * fx));
+        drawAll();
+      }
     }, { passive: false });
     pw.addEventListener("dragover", (e) => {
       e.preventDefault();
@@ -1932,6 +2086,14 @@
       if (activeTab === "measure") renderInspector();
       drawAll();
     });
+    $("selAvg").addEventListener("change", (e) => {
+      avgMode = +e.target.value || 0;
+      $("selAvg").classList.toggle("on", avgMode > 0);
+      resetAvg();
+      toast(avgMode > 0 ? `Trace averaging: ${avgMode}×` : "Trace averaging off");
+      drawAll();
+    });
+    $("btnRef").addEventListener("click", toggleRefTrace);
     $("selPersist").addEventListener("change", (e) => setPersist(+e.target.value));
     $("btnPersistClr").addEventListener("click", () => { clearPersist(); drawAll(); });
     $("btnFreeze").addEventListener("click", () => {
@@ -1953,7 +2115,7 @@
       btn.classList.toggle("on", active);
       btn.setAttribute("aria-pressed", String(active));
       btn.textContent = active ? "⤡" : "⤢";
-      btn.title = active ? "Exit fullscreen (Esc)" : "Toggle browser fullscreen (same look as F11)";
+      btn.title = active ? t("tip_fs_exit") : t("tip_fs_enter");
       drawAll();
       setTimeout(drawAll, 120);
       setTimeout(drawAll, 280);
@@ -1995,10 +2157,75 @@
     });
     $("closeExport").addEventListener("click", () => $("modalExport").classList.add("hidden"));
     $("expPng").addEventListener("click", () => {
+      const src = $("scopeCanvas");
+      const padL = 72, padR = 28, padT = 56, padB = 64;
+      const outW = Math.max(960, src.width + padL + padR);
+      const outH = src.height + padT + padB;
+      const plotW = outW - padL - padR, plotH = src.height;
+      const oc = document.createElement("canvas");
+      oc.width = outW; oc.height = outH;
+      const ctx = oc.getContext("2d");
+      const bg = cssVar("--bg"), panel = cssVar("--panel"), edge = cssVar("--edge");
+      const fg = cssVar("--fg"), dim = cssVar("--dim"), c1 = cssVar("--c1"), cyan = cssVar("--cyan");
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, outW, outH);
+      ctx.fillStyle = panel; ctx.fillRect(10, 10, outW - 20, outH - 20);
+      ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.strokeRect(10, 10, outW - 20, outH - 20);
+
+      // Header
+      const rc = P.rateForTdivNs(P.TDIV_NS[state.tdiv]);
+      const ts = new Date().toISOString().replace("T", " ").slice(0, 19);
+      ctx.fillStyle = c1; ctx.font = "bold 20px system-ui, sans-serif";
+      ctx.fillText("open-dso510 · FNIRSI DSO-510", 26, 39);
+      ctx.fillStyle = fg; ctx.font = `15px ${cssVar("--mono")}`;
+      const info = `CH1 ${state.couplingDc ? "DC" : "AC"} ${state.probeX10 ? "10×" : "1×"}  ·  ${P.fmtVdiv(P.VDIV_MV[state.vdiv], state.probeX10)}/div  ·  ${P.fmtTdiv(P.TDIV_NS[state.tdiv])}/div  ·  ${P.fmtSI(rc.rateHz, "S/s", 3, true)}${avgMode ? `  ·  AVG ${avgMode}×` : ""}`;
+      ctx.textAlign = "right";
+      ctx.fillText(info, outW - 26, 39);
+      ctx.textAlign = "left";
+
+      // Plot image & border
+      ctx.drawImage(src, padL, padT, plotW, plotH);
+      ctx.strokeStyle = edge; ctx.strokeRect(padL, padT, plotW, plotH);
+
+      // Axis labels matching live plot (scope/measure/gen only)
+      ctx.fillStyle = dim; ctx.font = `12px ${cssVar("--mono")}`;
+      const isScopeLike = activeTab === "scope" || activeTab === "measure" || activeTab === "gen";
+      if (isScopeLike) {
+        ctx.textAlign = "right";
+        const vpc = vpcOf();
+        for (let i = 0; i <= 8; i += 2) {
+          const y = padT + (i / 8) * plotH;
+          const v = ((228 - i * 25) - (P.ADC_CENTER + state.offset)) * vpc;
+          ctx.fillText(P.fmtSI(Math.abs(v) < vpc * 0.1 ? 0 : v, "V", 2, true), padL - 8, y + 4);
+        }
+      }
+      const f = heldFrame || currentFrame;
+      ctx.textAlign = "center";
+      if (f && isScopeLike) {
+        const fullDur = f.samples.length / f.meta.rateHz;
+        const visDur = fullDur * viewFrac;
+        const t0 = fullDur * viewStart - f.meta.trigIndex / f.meta.rateHz;
+        for (let i = 0; i <= 10; i += 2) {
+          const tt = t0 + (i / 10) * visDur;
+          ctx.fillText(P.fmtSI(Math.abs(tt) < visDur * 1e-4 ? 0 : tt, "s", 2, true), padL + (i / 10) * plotW, padT + plotH + 18);
+        }
+      }
+
+      // Measurement footer
+      ctx.textAlign = "left";
+      ctx.font = `14px ${cssVar("--mono")}`;
+      ctx.fillStyle = fg;
+      const summary = lastMeas
+        ? `Freq ${fmtMeasVal(lastMeas.freq, "Hz")}   Per ${fmtMeasVal(lastMeas.period, "s")}   Duty+ ${fmtMeasVal(lastMeas.dutyP, "%")}   Vpp ${fmtMeasVal(lastMeas.vpp, "V")}   Vrms ${fmtMeasVal(lastMeas.vrms, "V")}   Vavg ${fmtMeasVal(lastMeas.vavg, "V")}   Rise ${fmtMeasVal(lastMeas.rise, "s")}   Fall ${fmtMeasVal(lastMeas.fall, "s")}`
+        : "No measurements";
+      ctx.fillText(summary, 26, outH - 22);
+      ctx.textAlign = "right"; ctx.fillStyle = cyan; ctx.font = `12px ${cssVar("--mono")}`;
+      ctx.fillText(ts, outW - 26, outH - 22);
+
       const a = document.createElement("a");
-      a.href = $("scopeCanvas").toDataURL("image/png");
+      a.href = oc.toDataURL("image/png");
       a.download = `dso510_plot_${Date.now()}.png`;
       a.click();
+      toast("Annotated PNG downloaded");
     });
     $("expCsv").addEventListener("click", () => {
       const f = heldFrame || currentFrame;

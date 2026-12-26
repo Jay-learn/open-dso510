@@ -2,6 +2,63 @@
 (function (global) {
   "use strict";
 
+  function median(vals) {
+    if (!vals.length) return NaN;
+    vals.sort((a, b) => a - b);
+    const m = vals.length >> 1;
+    return (vals.length & 1) ? vals[m] : (vals[m - 1] + vals[m]) * 0.5;
+  }
+
+  /* 10%-90% Rise / Fall times around mid-level crossings with linear interpolation. */
+  function computeEdgeTimes(arr, start, end, lo, hi, rateHz, minAmp) {
+    const amp = hi - lo;
+    if (!rateHz || end - start < 5 || amp < minAmp) return { rise: NaN, fall: NaN };
+    const v10 = lo + 0.1 * amp;
+    const v50 = lo + 0.5 * amp;
+    const v90 = lo + 0.9 * amp;
+    const rises = [], falls = [];
+    const maxLook = Math.max(8, Math.floor((end - start) / 2));
+    for (let i = start + 2; i < end - 1; i++) {
+      const a = arr[i - 1], b = arr[i];
+      if (a < v50 && b >= v50) {
+        let i10 = -1, i90 = -1;
+        for (let k = i - 1; k >= Math.max(start, i - maxLook); k--) {
+          if (arr[k] <= v10) {
+            const d = arr[k + 1] - arr[k];
+            i10 = d > 0 ? k + (v10 - arr[k]) / d : k;
+            break;
+          }
+        }
+        for (let k = i; k < Math.min(end, i + maxLook); k++) {
+          if (arr[k] >= v90) {
+            const d = arr[k] - arr[k - 1];
+            i90 = d > 0 ? (k - 1) + (v90 - arr[k - 1]) / d : k;
+            break;
+          }
+        }
+        if (i10 >= 0 && i90 > i10) rises.push((i90 - i10) / rateHz);
+      } else if (a > v50 && b <= v50) {
+        let i90 = -1, i10 = -1;
+        for (let k = i - 1; k >= Math.max(start, i - maxLook); k--) {
+          if (arr[k] >= v90) {
+            const d = arr[k] - arr[k + 1];
+            i90 = d > 0 ? k + (arr[k] - v90) / d : k;
+            break;
+          }
+        }
+        for (let k = i; k < Math.min(end, i + maxLook); k++) {
+          if (arr[k] <= v10) {
+            const d = arr[k - 1] - arr[k];
+            i10 = d > 0 ? (k - 1) + (arr[k - 1] - v10) / d : k;
+            break;
+          }
+        }
+        if (i90 >= 0 && i10 > i90) falls.push((i10 - i90) / rateHz);
+      }
+    }
+    return { rise: median(rises), fall: median(falls) };
+  }
+
   function computeMeasurements(samples, meta) {
     const n = samples.length;
     if (!n || !meta || !meta.rateHz) return null;
@@ -62,9 +119,13 @@
     const vmin = (mn - zero) * vpc;
     const vpp = (mx - mn) * vpc;
     const vampl = (topC - baseC) * vpc;
+    const loLvl = (topC - baseC >= 8) ? baseC : mn;
+    const hiLvl = (topC - baseC >= 8) ? topC : mx;
+    const edges = computeEdgeTimes(samples, 0, n, loLvl, hiLvl, meta.rateHz, 8);
 
     return {
       freq, period, dutyP, dutyN, widP, widN,
+      rise: edges.rise, fall: edges.fall,
       vmax, vmin, vpp, vampl, vrms: rmsV, vavg: meanV
     };
   }
@@ -289,8 +350,10 @@
       widP = period * (dutyP / 100);
       widN = period * (dutyN / 100);
     }
+    const edges = computeEdgeTimes(volts, start, end, mn, mx, rateHz, 0.05);
     return {
       freq, period, dutyP, dutyN, widP, widN,
+      rise: edges.rise, fall: edges.fall,
       vmax: mx, vmin: mn, vpp: spanV,
       vrms: Math.sqrt(Math.max(0, wSq / wN)),
       vavg: wSum / wN

@@ -1,6 +1,7 @@
 /* Design tokens inspired by labeth/open-dso (flint-night default + leaf-night + high-contrast) */
 :root,
 [data-theme="flint-night"] {
+  color-scheme: dark;
   --bg: #1c1b19;
   --web-head: #1c1b19;
   --toolbar: #1c1b19;

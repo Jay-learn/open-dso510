@@ -23,7 +23,7 @@
       </div>
     </div>
 
-    <nav class="tabs" aria-label="Workspace">
+    <nav class="tabs" aria-label="Workspace" data-i18n-aria="lbl_workspace">
       <button class="tab active" data-tab="scope" data-help="tab_scope"><span data-i18n="tab_scope">SCOPE</span><span class="kbd">Alt+1</span></button>
       <button class="tab" data-tab="fft" data-help="tab_fft"><span data-i18n="tab_fft">FFT</span><span class="kbd">Alt+2</span></button>
       <button class="tab" data-tab="measure" data-help="tab_measure"><span data-i18n="tab_measure">MEASURE</span><span class="kbd">Alt+3</span></button>
@@ -37,17 +37,17 @@
 
     <div class="hdr-actions">
       <span id="connPill" class="pill demo"><span class="dot"></span><span id="connText">DEMO</span></span>
-      <button id="btnConnect" data-i18n="btn_connect">Connect USB</button>
-      <button id="btnHelper" aria-pressed="false" title="Toggle ? Helper hints across tabs, panels, and measurements" data-i18n="btn_helper">Helper</button>
-      <button id="btnExport" data-i18n="btn_export">Export</button>
-      <select id="selTheme" title="Theme" aria-label="Theme">
+      <button id="btnConnect" data-i18n="btn_connect" data-i18n-title="tip_connect" title="Connect DSO-510 over Web Serial USB">Connect USB</button>
+      <button id="btnHelper" aria-pressed="false" data-i18n="btn_helper" data-i18n-title="tip_helper" title="Toggle ? Helper hints across tabs, panels, and measurements">Helper</button>
+      <button id="btnExport" data-i18n="btn_export" data-i18n-title="tip_export" title="Export annotated PNG, CSV, or save to scope flash">Export</button>
+      <select id="selTheme" data-i18n-title="tip_theme" data-i18n-aria="tip_theme" title="Color theme" aria-label="Color theme">
         <option value="flint-night">Flint Night</option>
         <option value="leaf-night">Leaf Night</option>
         <option value="high-contrast">High Contrast</option>
       </select>
       <div class="lang-wrap" id="langWrap">
-        <span class="lang-face" aria-hidden="true"><span id="langCode">EN</span><span class="lang-caret">▾</span></span>
-        <select id="selLang" title="Language" aria-label="Language">
+        <span class="lang-face" aria-hidden="true"><span id="langCode">EN</span><span class="lang-caret"></span></span>
+        <select id="selLang" data-i18n-aria="tip_lang" title="Language" aria-label="Language">
           <option value="en">EN · English</option>
           <option value="zh">ZH · 中文</option>
           <option value="ja">JA · 日本語</option>
@@ -55,8 +55,8 @@
           <option value="fr">FR · Français</option>
         </select>
       </div>
-      <a class="hdr-link" href="https://zeromem0.github.io/apre/" target="_blank" rel="noopener" title="Open aprecio / apre web UI (formerly APRE-510 — boot with RUN + Power)">aprecio ↗</a>
-      <button id="btnHelp" title="Keyboard shortcuts & wiring safety">?</button>
+      <a class="hdr-link" href="https://zeromem0.github.io/apre/" target="_blank" rel="noopener" data-i18n-title="tip_aprecio" title="Open aprecio / apre web app (formerly APRE-510 — boot with RUN + Power)">aprecio ↗</a>
+      <button id="btnHelp" data-i18n-title="tip_help_modal" title="Keyboard shortcuts &amp; wiring safety">?</button>
     </div>
   </header>
 
@@ -72,18 +72,25 @@
           <span id="tbTdiv" class="tb-readout">500 µs/div</span>
           <span id="tbRate" class="mono dim" style="font-size:11px">240 kS/s</span>
           <div class="bar-spacer"></div>
-          <button id="btnCentre" class="small" title="Center trigger position" data-i18n="btn_centre">Centre</button>
-          <button id="btnCursors" class="small" aria-pressed="false" title="Toggle A/B cursors (C)" data-i18n="btn_cursors">Cursors</button>
-          <select id="selPersist" aria-label="Persistence" title="Waveform persistence (Off / 500 ms / 1 s / Inf — synced with scope)" style="height:22px;font-size:11px;padding:0 5px">
+          <button id="btnCentre" class="small" data-i18n-title="tip_centre" title="Center trigger position (50%)" data-i18n="btn_centre">Centre</button>
+          <button id="btnCursors" class="small" aria-pressed="false" data-i18n-title="tip_cursors" title="Toggle A/B time cursors (C)" data-i18n="btn_cursors">Cursors</button>
+          <select id="selAvg" data-i18n-aria="lbl_avg" data-i18n-title="tip_avg" aria-label="Averaging" title="Trace averaging (smooths random noise)" style="height:22px;font-size:11px;padding:0 5px">
+            <option value="0">Avg: Off</option>
+            <option value="4">Avg: 4×</option>
+            <option value="16">Avg: 16×</option>
+            <option value="64">Avg: 64×</option>
+          </select>
+          <button id="btnRef" class="small" aria-pressed="false" data-i18n-title="tip_ref" title="Save current waveform as cyan reference trace (click again to clear)" data-i18n="btn_ref">REF</button>
+          <select id="selPersist" data-i18n-aria="lbl_persist" data-i18n-title="tip_persist" aria-label="Persistence" title="Waveform persistence (Off / 500 ms / 1 s / Inf — synced with scope)" style="height:22px;font-size:11px;padding:0 5px">
             <option value="0">Persist: Off</option>
             <option value="1">Persist: 500 ms</option>
             <option value="2">Persist: 1 s</option>
             <option value="3">Persist: Inf</option>
-          </select><button type="button" class="hq" data-help="ctl_persist" aria-label="Help: Persistence">?</button>
-          <button id="btnPersistClr" class="small hidden" title="Clear persistence trails" data-i18n="btn_clr">Clr</button>
-          <button id="btnFreeze" class="small" aria-pressed="false" title="Freeze display while acquisition continues" data-i18n="btn_freeze">Freeze</button>
-          <button id="btnResetZoom" class="small" title="Reset record zoom (Home)" data-i18n="btn_reset_zoom">Reset zoom</button>
-          <button id="btnFullscreen" class="small" aria-pressed="false" title="Toggle browser fullscreen (same look as F11)">⤢</button>
+          </select><button type="button" id="hqPersist" class="hq" data-help="ctl_persist" aria-label="Helper: Persistence">?</button>
+          <button id="btnPersistClr" class="small hidden" data-i18n-title="tip_clr_persist" title="Clear persistence trails" data-i18n="btn_clr">Clr</button>
+          <button id="btnFreeze" class="small" aria-pressed="false" data-i18n-title="tip_freeze" title="Freeze display while acquisition continues" data-i18n="btn_freeze">Freeze</button>
+          <button id="btnResetZoom" class="small" data-i18n-title="tip_reset_zoom" title="Reset zoom (Home)" data-i18n="btn_reset_zoom">Reset zoom</button>
+          <button id="btnFullscreen" class="small" aria-pressed="false" data-i18n-title="tip_fs_enter" title="Toggle browser fullscreen (same look as F11)">⤢</button>
         </div>
 
         <div id="plotwrap" class="plotwrap">
@@ -91,17 +98,17 @@
           <span id="unitTR" class="axis-label unit-tr">CH1 · DC · 1×</span>
           <canvas id="scopeCanvas"></canvas>
           <div id="rulers"></div>
-          <div id="markCh1" class="mark mark-ch1" title="Drag CH1 vertical offset (0 V ground)">1</div>
-          <div id="markTlvl" class="mark mark-tlvl" title="Drag trigger level">T</div>
-          <div id="markTpos" class="mark mark-tpos" title="Drag horizontal trigger position">T</div>
-          <div id="markCurA" class="mark mark-cur hidden" title="Drag Cursor A">A</div>
-          <div id="markCurB" class="mark mark-cur hidden" title="Drag Cursor B">B</div>
+          <div id="markCh1" class="mark mark-ch1" data-i18n-title="tip_mark_ch1" title="Drag CH1 vertical offset (0 V ground)">1</div>
+          <div id="markTlvl" class="mark mark-tlvl" data-i18n-title="tip_mark_tlvl" title="Drag trigger level">T</div>
+          <div id="markTpos" class="mark mark-tpos" data-i18n-title="tip_mark_tpos" title="Drag horizontal trigger position">T</div>
+          <div id="markCurA" class="mark mark-cur hidden" data-i18n-title="tip_mark_cura" title="Drag Cursor A">A</div>
+          <div id="markCurB" class="mark mark-cur hidden" data-i18n-title="tip_mark_curb" title="Drag Cursor B">B</div>
           <div id="curChip" class="cur-chip hidden">A→B Δt — · ΔV —</div>
           <div id="dtChip" class="dt-chip hidden">Δt 0 s</div>
         </div>
 
         <!-- Record Overview Navigator -->
-        <div id="nav" class="nav" title="Drag to pan · Scroll to zoom · Double-click to reset">
+        <div id="nav" class="nav" data-i18n-title="tip_nav" title="Drag to pan · Scroll to zoom · Double-click to reset">
           <span class="nav-lbl l">REC</span>
           <canvas id="navCanvas"></canvas>
           <span id="navRange" class="nav-lbl r">4.8k</span>
@@ -142,31 +149,31 @@
     <div class="sgroup">
       <div class="sgroup-lbl" data-i18n="grp_acquire">Acquire</div>
       <div class="sgroup-row">
-        <button id="btnRunStop" class="run-on" title="Run / Stop (Space)">Stop</button>
-        <button id="btnSingle" title="Single capture (S)" data-i18n="btn_single">Single</button>
-        <button id="btnAutoset" title="Auto-set scale, offset, trigger" data-i18n="btn_autoset">Autoset</button>
-        <button id="btnSaveFlash" title="Download CSV to PC (tick DSO to also save CAPxxxx.CSV to scope flash)" data-i18n="btn_save_csv">Save CSV</button>
-        <label class="chk-inline" title="Also save CAPxxxx.CSV to the DSO-510 internal drive (brief 2–3 s USB reconnect)"><input id="chkSaveDso" type="checkbox" /><span data-i18n="chk_save_dso">DSO</span></label>
+        <button id="btnRunStop" class="run-on" data-i18n-title="tip_runstop" title="Run / Stop (Space)">Stop</button>
+        <button id="btnSingle" data-i18n-title="tip_single" title="Single capture (S)" data-i18n="btn_single">Single</button>
+        <button id="btnAutoset" data-i18n-title="tip_autoset" title="Auto-set scale, offset, and trigger" data-i18n="btn_autoset">Autoset</button>
+        <button id="btnSaveFlash" data-i18n-title="tip_save_csv" title="Download CSV to PC (tick DSO to also save CAPxxxx.CSV to scope flash)" data-i18n="btn_save_csv">Save CSV</button>
+        <label class="chk-inline" data-i18n-title="tip_save_dso" title="Also save CAPxxxx.CSV to the DSO-510 internal drive (brief 2–3 s USB reconnect)"><input id="chkSaveDso" type="checkbox" data-i18n-title="tip_save_dso" /><span data-i18n="chk_save_dso">DSO</span></label>
       </div>
     </div>
 
     <div class="sgroup">
       <div class="sgroup-lbl" data-i18n="grp_timebase">Timebase</div>
       <div class="sgroup-row">
-        <button id="btnTdivM" class="step-btn" title="Faster timebase">−</button>
-        <select id="selTdiv" aria-label="Timebase"></select>
-        <button id="btnTdivP" class="step-btn" title="Slower timebase">+</button>
+        <button id="btnTdivM" class="step-btn" data-i18n-title="tip_tdiv_m" title="Faster timebase">−</button>
+        <select id="selTdiv" data-i18n-aria="grp_timebase" aria-label="Timebase"></select>
+        <button id="btnTdivP" class="step-btn" data-i18n-title="tip_tdiv_p" title="Slower timebase">+</button>
       </div>
     </div>
 
     <div class="sgroup">
       <div class="sgroup-lbl" data-i18n="grp_vertical">CH1 Vertical</div>
       <div class="sgroup-row">
-        <button id="btnCh1Badge" class="ch1-btn" title="Toggle DC / AC coupling">DC</button>
-        <button id="btnVdivM" class="step-btn" title="More sensitive (smaller V/div)">−</button>
-        <select id="selVdiv" aria-label="Volts per division"></select>
-        <button id="btnVdivP" class="step-btn" title="Less sensitive (larger V/div)">+</button>
-        <button id="btnProbe" title="Toggle probe attenuation (match physical switch!)">1×</button>
+        <button id="btnCh1Badge" class="ch1-btn" data-i18n-title="tip_cpl" title="Toggle DC / AC coupling">DC</button>
+        <button id="btnVdivM" class="step-btn" data-i18n-title="tip_vdiv_m" title="More sensitive (smaller V/div)">−</button>
+        <select id="selVdiv" data-i18n-aria="grp_vertical" aria-label="Volts per division"></select>
+        <button id="btnVdivP" class="step-btn" data-i18n-title="tip_vdiv_p" title="Less sensitive (larger V/div)">+</button>
+        <button id="btnProbe" data-i18n-title="tip_probe" title="Toggle probe attenuation (match physical switch!)">1×</button>
       </div>
     </div>
 
@@ -174,12 +181,12 @@
       <div class="sgroup-lbl" data-i18n="grp_trigger">Trigger (Edge)</div>
       <div class="sgroup-row">
         <div class="seg">
-          <button id="btnEdgeRise" class="on" title="Rising edge (E)">↗</button>
-          <button id="btnEdgeFall" title="Falling edge (E)">↘</button>
+          <button id="btnEdgeRise" class="on" data-i18n-title="tip_edge_r" title="Rising edge (E)">↗</button>
+          <button id="btnEdgeFall" data-i18n-title="tip_edge_f" title="Falling edge (E)">↘</button>
         </div>
-        <input id="inpTrigLvl" type="number" min="-400" max="400" step="0.01" aria-label="Trigger level volts" title="Trigger level (V)" />
-        <button id="btnTrig50" title="Set trigger level to 50% of waveform">50%</button>
-        <select id="selTrigMode" aria-label="Trigger mode" title="Trigger mode (A)">
+        <input id="inpTrigLvl" type="number" min="-400" max="400" step="0.01" data-i18n-aria="tip_trig_lvl" data-i18n-title="tip_trig_lvl" aria-label="Trigger level (V)" title="Trigger level (V)" />
+        <button id="btnTrig50" data-i18n-title="tip_trig_50" title="Set trigger level to 50% of waveform">50%</button>
+        <select id="selTrigMode" data-i18n-aria="tip_trig_mode" data-i18n-title="tip_trig_mode" aria-label="Trigger mode (A)" title="Trigger mode (A)">
           <option value="0">Auto</option>
           <option value="1">Normal</option>
           <option value="2">Single</option>
@@ -190,8 +197,8 @@
     <div class="sgroup">
       <div class="sgroup-lbl" data-i18n="grp_gen_cal">Generator &amp; Cal</div>
       <div class="sgroup-row">
-        <button id="btnGenQuick" class="gen-on" title="Toggle built-in signal generator output">GEN ON</button>
-        <button id="btnAutozero" title="Run auto-zero (short probe tip to ground first!)" data-i18n="btn_autozero">Auto-Zero</button>
+        <button id="btnGenQuick" class="gen-on" data-i18n-title="tip_gen_quick" title="Toggle built-in signal generator output">GEN ON</button>
+        <button id="btnAutozero" data-i18n-title="tip_autozero" title="Run auto-zero (short probe tip to ground first!)" data-i18n="btn_autozero">Auto-Zero</button>
       </div>
     </div>
   </footer>
@@ -250,7 +257,7 @@
 
 <div id="safetyBanner" class="safety-banner hidden" role="alert">
   <span class="safety-text"><strong data-i18n="safety_title">Warning — No isolation on USB!</strong> <span data-i18n="safety_body">The metal ground clip on the probe is connected straight to the USB-C port's ground. Never clip the probe onto wall-powered mains circuits or grounded gear while the scope is plugged into a PC — you can short out the scope or damage your computer. Unplug USB and run on battery, or use a USB isolator.</span></span>
-  <button id="closeSafety" class="small" title="Dismiss" aria-label="Dismiss safety warning">✕</button>
+  <button id="closeSafety" class="small" data-i18n-title="tip_dismiss" data-i18n-aria="tip_dismiss" title="Dismiss safety warning" aria-label="Dismiss safety warning">✕</button>
 </div>
 <div id="helperPop" class="helper-pop hidden" role="tooltip"></div>
 <div id="toast" class="toast hidden"></div>
