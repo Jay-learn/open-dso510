@@ -1,15 +1,18 @@
-<p align="left">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo_dark.png" />
     <img src="docs/logo.png" alt="open-dso510 logo" width="220" />
   </picture>
-  &nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/Jay-learn/open-dso510/releases">
-    <img src="https://img.shields.io/github/downloads/Jay-learn/open-dso510/total?label=downloads&color=2ea44f" alt="Total Downloads" height="24" />
-  </a>
 </p>
 
-# open-dso510 · Custom Screen, Web App & Dual-Boot Kit for FNIRSI DSO-510
+<h1 align="center">Custom Screen, Web App &amp; Dual-Boot Kit for FNIRSI DSO-510</h1>
+
+<p align="center">
+  <a href="https://github.com/Jay-learn/open-dso510/releases"><img src="https://img.shields.io/github/downloads/Jay-learn/open-dso510/total?style=flat&amp;label=downloads&amp;color=2ea44f" alt="Total Downloads" /></a>
+  <a href="https://github.com/Jay-learn/open-dso510/releases/latest"><img src="https://img.shields.io/github/v/release/Jay-learn/open-dso510?style=flat&amp;label=release&amp;color=00b8d9" alt="Latest Release" /></a>
+  <a href="https://jay-learn.github.io/open-dso510/"><img src="https://img.shields.io/badge/web%20app-live-00b8d9?style=flat" alt="Live Web App" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="License: MIT" /></a>
+</p>
 
 > **Full credit upfront:** This project stands on the shoulders of awesome open-source work by other people. I didn't build everything from scratch — every project I used or took inspiration from is linked below and listed file-by-file in **[CREDITS.md](CREDITS.md)**. This project is not affiliated with FNIRSI.
 
