@@ -23,6 +23,7 @@ This repo gives the **FNIRSI DSO-510** pocket oscilloscope three big upgrades:
 
 **Try the web app right now (no scope needed):** https://jay-learn.github.io/open-dso510/  
 **Download prebuilt scope firmware (MIT-only `.bin`):** https://github.com/Jay-learn/open-dso510/releases/latest  
+**New to oscilloscopes?** Start with the illustrated **[Beginner's Guide](docs/BEGINNERS_GUIDE.md)** (safety, first 5-minute test, reading waveforms, `AC`/`DC`, measurements & troubleshooting).  
 *(The web app opens with a built-in demo waveform. Plug your DSO-510 in with a USB-C data cable and click **Connect USB** to control the real device.)*
 
 ---
